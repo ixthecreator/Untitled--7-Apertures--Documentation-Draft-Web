@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Untitled (7 Apertures) Documentation Draft Web</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<section class="cover" data-tone="ink">
+  <div class="meta"><span>Process documentation</span></div>
+  <h1 class="stair">
+    <span style="--i:3" data-m="Second work of the series" data-size>Untitled</span>
+    <span style="--i:2" data-m="1 Sun + 3 Scheiner + 3 Galileo" data-size>7 Apertures</span>
+    <span style="--i:1" data-m="Plates printed 1612 and 1613" data-size>Sunspots</span>
+    <span style="--i:0" data-m="Observed 21 Oct 1611 to 21 Aug 1612" data-size>1611–13</span>
+  </h1>
+  <p class="lede">A copper panel with seven apertures sits over a round display in a walnut frame. Behind the apertures run the sunspot plates that Christoph Scheiner and Galileo Galilei printed in 1612 and 1613. The two sets of drawings agree. The two men read them in opposite ways.</p>
+</section>
+
+<section data-tone="putty">
+  <h2>The object</h2>
+  <div class="rows">
+    <div class="row"><span class="k">Panel</span><span class="v">Copper C11000</span></div>
+    <div class="row"><span class="k">Outline, mm</span><span class="v" data-alt="12.60" data-m="Inch, across flats">320.0</span></div>
+    <div class="row"><span class="k">Thickness, mm</span><span class="v" data-alt="0.098" data-m="Inch">2.5</span></div>
+    <div class="row"><span class="k">Apertures</span><span class="v" data-alt="1+3+3" data-m="Sun + Scheiner + Galileo">7</span></div>
+    <div class="row"><span class="k">Largest, mm</span><span class="v" data-alt="⌀1.48" data-m="Inch, aperture C">⌀37.7</span></div>
+    <div class="row"><span class="k">Mass, kg</span><span class="v" data-alt="3.88" data-m="Pounds">1.76</span></div>
+    <div class="row"><span class="k">Frame, mm</span><span class="v" data-alt="15.12" data-m="Inch, walnut">384.0</span></div>
+    <div class="row"><span class="k">Display, mm</span><span class="v" data-alt="⌀6.99" data-m="Inch, lit area">⌀177.55</span></div>
+    <div class="row"><span class="k">Loop, s</span><span class="v">50</span></div>
+    <div class="row"><span class="k">Film, min</span><span class="v" data-alt="54" data-m="Loops">45</span></div>
+    <div class="row"><span class="k">Due</span><span class="v">9 Dec 2026</span></div>
+  </div>
+</section>
+
+<section data-tone="paper">
+  <h2>Panel</h2>
+  <div class="two">
+    <figure style="margin:0">
+      <!-- 面板线图svg 单位 mm，原点在面板中心；
+          SVG 里 y 往下为正，所以孔的 cy 是 layout.json 里 y 的相反数。-->
+      <svg id="panel" viewBox="-172 -172 344 344" role="img" aria-label="Front view of the octagonal panel, 320 mm across flats, with seven apertures">
+        <path class="o" pathLength="1" d="M66.274,-160 L160,-66.274 L160,66.274 L66.274,160 L-66.274,160 L-160,66.274 L-160,-66.274 L-66.274,-160 Z"/>
+        <circle class="lit" r="88.775"/>
+        <path class="cx" d="M-5,0H5M0,-5V5"/>
+        <rect class="nd" x="64.674" y="-161.6" width="3.2" height="3.2"/>
+        <rect class="nd" x="158.4" y="-67.874" width="3.2" height="3.2"/>
+        <rect class="nd" x="158.4" y="64.674" width="3.2" height="3.2"/>
+        <rect class="nd" x="64.674" y="158.4" width="3.2" height="3.2"/>
+        <rect class="nd" x="-67.874" y="158.4" width="3.2" height="3.2"/>
+        <rect class="nd" x="-161.6" y="64.674" width="3.2" height="3.2"/>
+        <rect class="nd" x="-161.6" y="-67.874" width="3.2" height="3.2"/>
+        <rect class="nd" x="-67.874" y="-161.6" width="3.2" height="3.2"/>
+        <g class="hole" data-id="C" data-m="C · ⌀37.708 · r 1.5 from centre" tabindex="0" style="--d:0.25s"><circle pathLength="1" cx="1.053" cy="-1.029" r="18.854"/><rect class="nd" x="18.307" y="-2.629" width="3.2" height="3.2"/><rect class="nd" x="-0.547" y="16.225" width="3.2" height="3.2"/><rect class="nd" x="-19.401" y="-2.629" width="3.2" height="3.2"/><rect class="nd" x="-0.547" y="-21.483" width="3.2" height="3.2"/><text x="1.053" y="-10.029">C</text></g>
+        <g class="hole" data-id="S1" data-m="S1 · ⌀32.333 · r 68.6 from centre" tabindex="0" style="--d:0.37s"><circle pathLength="1" cx="10.739" cy="-67.712" r="16.166"/><rect class="nd" x="25.305" y="-69.312" width="3.2" height="3.2"/><rect class="nd" x="9.139" y="-53.146" width="3.2" height="3.2"/><rect class="nd" x="-7.027" y="-69.312" width="3.2" height="3.2"/><rect class="nd" x="9.139" y="-85.478" width="3.2" height="3.2"/><text x="10.739" y="-67.712">S1</text></g>
+        <g class="hole" data-id="G1" data-m="G1 · ⌀31.473 · r 66.7 from centre" tabindex="0" style="--d:0.49s"><circle pathLength="1" cx="62.355" cy="-23.758" r="15.736"/><rect class="nd" x="76.492" y="-25.358" width="3.2" height="3.2"/><rect class="nd" x="60.755" y="-9.621" width="3.2" height="3.2"/><rect class="nd" x="45.018" y="-25.358" width="3.2" height="3.2"/><rect class="nd" x="60.755" y="-41.095" width="3.2" height="3.2"/><text x="62.355" y="-23.758">G1</text></g>
+        <g class="hole" data-id="S2" data-m="S2 · ⌀31.806 · r 66.9 from centre" tabindex="0" style="--d:0.61s"><circle pathLength="1" cx="51.423" cy="42.796" r="15.903"/><rect class="nd" x="65.726" y="41.196" width="3.2" height="3.2"/><rect class="nd" x="49.823" y="57.099" width="3.2" height="3.2"/><rect class="nd" x="33.92" y="41.196" width="3.2" height="3.2"/><rect class="nd" x="49.823" y="25.293" width="3.2" height="3.2"/><text x="51.423" y="42.796">S2</text></g>
+        <g class="hole" data-id="G2" data-m="G2 · ⌀32.643 · r 66.8 from centre" tabindex="0" style="--d:0.73s"><circle pathLength="1" cx="-12.891" cy="65.589" r="16.322"/><rect class="nd" x="1.831" y="63.989" width="3.2" height="3.2"/><rect class="nd" x="-14.491" y="80.311" width="3.2" height="3.2"/><rect class="nd" x="-30.812" y="63.989" width="3.2" height="3.2"/><rect class="nd" x="-14.491" y="47.667" width="3.2" height="3.2"/><text x="-12.891" y="65.589">G2</text></g>
+        <g class="hole" data-id="S3" data-m="S3 · ⌀33.771 · r 68.1 from centre" tabindex="0" style="--d:0.85s"><circle pathLength="1" cx="-64.63" cy="21.506" r="16.886"/><rect class="nd" x="-49.344" y="19.906" width="3.2" height="3.2"/><rect class="nd" x="-66.23" y="36.791" width="3.2" height="3.2"/><rect class="nd" x="-83.115" y="19.906" width="3.2" height="3.2"/><rect class="nd" x="-66.23" y="3.02" width="3.2" height="3.2"/><text x="-64.63" y="21.506">S3</text></g>
+        <g class="hole" data-id="G3" data-m="G3 · ⌀32.818 · r 67.7 from centre" tabindex="0" style="--d:0.97s"><circle pathLength="1" cx="-50.47" cy="-45.177" r="16.409"/><rect class="nd" x="-35.661" y="-46.777" width="3.2" height="3.2"/><rect class="nd" x="-52.07" y="-30.368" width="3.2" height="3.2"/><rect class="nd" x="-68.479" y="-46.777" width="3.2" height="3.2"/><rect class="nd" x="-52.07" y="-63.186" width="3.2" height="3.2"/><text x="-50.47" y="-45.177">G3</text></g>
+      </svg>
+    </figure>
+    <div>
+      <div class="tw">
+      <table>
+        <thead><tr><th>ID</th><th>Stands for</th><th class="num">x</th><th class="num">y</th><th class="num">⌀</th></tr></thead>
+        <!-- 孔位表：x、y、⌀ 来源于 config/layout.json，制作的时候定下来的。单位 mm -->
+        <tbody>
+          <tr data-id="C" tabindex="0"><td>C</td><td class="w">The Sun</td><td class="num">1.053</td><td class="num">1.029</td><td class="num">37.708</td></tr>
+          <tr data-id="S1" tabindex="0"><td>S1</td><td class="w">Scheiner 1: spots grow thin at the limb</td><td class="num">10.739</td><td class="num">67.712</td><td class="num">32.333</td></tr>
+          <tr data-id="G1" tabindex="0"><td>G1</td><td class="w">Galileo 1: length shrinks near the limb, width stays</td><td class="num">62.355</td><td class="num">23.758</td><td class="num">31.473</td></tr>
+          <tr data-id="S2" tabindex="0"><td>S2</td><td class="w">Scheiner 2: spots merge at the limb, part in the middle</td><td class="num">51.423</td><td class="num">−42.796</td><td class="num">31.806</td></tr>
+          <tr data-id="G2" tabindex="0"><td>G2</td><td class="w">Galileo 2: equal times, shorter distances toward the limb</td><td class="num">−12.891</td><td class="num">−65.589</td><td class="num">32.643</td></tr>
+          <tr data-id="S3" tabindex="0"><td>S3</td><td class="w">Scheiner 3: faster in the middle than at the limb</td><td class="num">−64.630</td><td class="num">−21.506</td><td class="num">33.771</td></tr>
+          <tr data-id="G3" tabindex="0"><td>G3</td><td class="w">Galileo 3: gaps between spots narrow at the limb</td><td class="num">−50.470</td><td class="num">45.177</td><td class="num">32.818</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p class="note cap">Millimetres. Origin at the centre of the octagon, x to the right, y up, seen from the front. The dotted circle is the lit area of the display, ⌀177.55. The seven apertures are traced from the seven bead rings of a Tang mirror, Cleveland Museum of Art 1995.360, enlarged 1.170 times. Positions and sizes are kept as measured.</p>
+    </div>
+  </div>
+</section>
+
+<section data-tone="putty">
+  <h2>Loop</h2>
+  <div class="two">
+    <figure style="margin:0">
+      <!-- 循环图：外框描摹加内窗，平面图。每个窗两个圆：class="w" 的白圆按亮度变透明度，data-g 说用哪条曲线（C、S、G）；
+           class="r" 是一圈细边。圆心和半径和上面的面板图相同。 -->
+      <svg id="loopfig" viewBox="-172 -172 344 344" role="img" aria-label="The seven windows, each as bright as it is at the time shown on the bar">
+        <path class="o" d="M66.274,-160 L160,-66.274 L160,66.274 L66.274,160 L-66.274,160 L-160,66.274 L-160,-66.274 L-66.274,-160 Z"/>
+        <circle class="w" data-g="C" cx="1.053" cy="-1.029" r="18.854"/><circle class="r" cx="1.053" cy="-1.029" r="18.854"/>
+        <circle class="w" data-g="S" cx="10.739" cy="-67.712" r="16.166"/><circle class="r" cx="10.739" cy="-67.712" r="16.166"/>
+        <circle class="w" data-g="G" cx="62.355" cy="-23.758" r="15.736"/><circle class="r" cx="62.355" cy="-23.758" r="15.736"/>
+        <circle class="w" data-g="S" cx="51.423" cy="42.796" r="15.903"/><circle class="r" cx="51.423" cy="42.796" r="15.903"/>
+        <circle class="w" data-g="G" cx="-12.891" cy="65.589" r="16.322"/><circle class="r" cx="-12.891" cy="65.589" r="16.322"/>
+        <circle class="w" data-g="S" cx="-64.63" cy="21.506" r="16.886"/><circle class="r" cx="-64.63" cy="21.506" r="16.886"/>
+        <circle class="w" data-g="G" cx="-50.47" cy="-45.177" r="16.409"/><circle class="r" cx="-50.47" cy="-45.177" r="16.409"/>
+      </svg>
+      <p class="note cap">Brightness of the seven windows, from the timeline file. A diagram, not the picture: the plates themselves are not shown here.</p>
+    </figure>
+    <div>
+      <!-- 时间线timeline：五段，flex 的比例＝这一段的秒数，data-a / data-b 是起止秒数。改阶段时间时，这里、下面的刻度和五个阶段的文字一起改。 -->
+      <div class="bar" id="bar" role="slider" tabindex="0" aria-label="Time in the 50 second loop" aria-valuemin="0" aria-valuemax="50" aria-valuenow="43.5">
+        <div data-a="0" data-b="8" style="flex:8 0 0" title="Detection"></div>
+        <div data-a="8" data-b="23" style="flex:15 0 0" title="Interpretation"></div>
+        <div data-a="23" data-b="36" style="flex:13 0 0" title="Conflict"></div>
+        <div data-a="36" data-b="44" style="flex:8 0 0" title="Decision"></div>
+        <div data-a="44" data-b="50" style="flex:6 0 0" title="Dissolution"></div>
+        <div class="head" id="head"><b id="headt">T 43.5 s</b></div>
+      </div>
+      <div class="ticks"><span style="left:0%">0</span><span style="left:16%">8</span><span style="left:46%">23</span><span style="left:72%">36</span><span style="left:88%">44</span><span style="left:100%">50</span></div>
+      <div id="phases" style="margin-top:1.2em">
+        <div class="phase" data-a="0" data-b="8"><div class="row"><span>Detection</span><span class="v">0–8 s</span></div><p>Scheiner’s disc of 21 October 1611 in the centre, very dim. The S windows glow faintly. The G windows are dark.</p></div>
+        <div class="phase" data-a="8" data-b="23"><div class="row"><span>Interpretation</span><span class="v">8–23 s</span></div><p>The S windows come up first. The centre changes to Galileo’s plates. The G windows follow at 15 s.</p></div>
+        <div class="phase" data-a="23" data-b="36"><div class="row"><span>Conflict</span><span class="v">23–36 s</span></div><p>The two sides trade places every 2 s, one bright while the other is dim.</p></div>
+        <div class="phase on" data-a="36" data-b="44"><div class="row"><span>Decision</span><span class="v">36–44 s</span></div><p>All seven rise. From 43 to 44 s all seven are fully lit.</p></div>
+        <div class="phase" data-a="44" data-b="50"><div class="row"><span>Dissolution</span><span class="v">44–50 s</span></div><p>G goes dark first, then S, then the centre.</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section data-tone="paper">
+  <h2>Log</h2>
+  <div class="log">
+    <div class="row"><span class="d">23 Nov</span><span>Topic set: sunspots, Galileo against Scheiner.</span></div>
+    <div class="row"><span class="d">23 Nov</span><span>Source mirror chosen, Cleveland 1995.360. Measured twice from the museum’s photographs.</span></div>
+    <div class="row"><span class="d">23 Nov</span><span>First 50 s loop and a 45 min trial film rendered.</span></div>
+    <div class="row"><span class="d">24 Nov</span><span>Layout changed to the second one, by the artist’s decision. Cut drawing reissued.</span></div>
+    <div class="row"><span class="d">25 Nov</span><span>Frame rebuilt from the assembly of the previous work: cavity 334.0, window 308.6.</span></div>
+    <div class="row"><span class="d">26 Nov</span><span>Display maker’s drawings supplied. Lit area ⌀177.55, 3.8 mm beyond the outermost aperture edge.</span></div>
+    <div class="row"><span class="d">26 Nov</span><span>Cradle drawn to hold the display without tape.</span></div>
+    <div class="row"><span class="d">27 Nov</span><span>A milled front face accepted if the fabricator needs one.</span></div>
+    <div class="row"><span class="d">27 Nov</span><span>Inner structure and cradle redrawn for nylon printing, with a key that closes the open side of the groove.</span></div>
+    <div class="row"><span class="d">5 Dec</span><span>This draft page: a layout and motion study for the documentation.</span></div>
+  </div>
+  <h3>Open</h3>
+  <div class="log">
+    <div class="row"><span class="d">Check</span><span>Whether the display in hand carries the touch cover glass. The cradle is drawn for one that does.</span></div>
+    <div class="row"><span class="d">Check</span><span>What the ⌀4 holes in the side walls of the frame are used for. The cradle takes the front pair.</span></div>
+    <div class="row"><span class="d">Make</span><span>Print the inner structure, key and cradle, and try them with the display.</span></div>
+    <div class="row"><span class="d">Add</span><span>Photographs of the panel, the assembly and the finished piece.</span></div>
+  </div>
+</section>
+
+<footer data-tone="ink">
+  <div class="meta"><span>Untitled (7 Apertures)</span></div>
+</footer>
+
+<div id="hx"></div><div id="vx"></div><div id="ro"></div>
+<div id="meas"><i></i><i></i><i></i><i></i><b></b></div>
+
+<script src="main.js"></script>
+</body>
+</html>
