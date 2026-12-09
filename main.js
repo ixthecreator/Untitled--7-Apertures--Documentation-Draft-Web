@@ -2,8 +2,8 @@
 // main.js: 所有动画合集
 // 引用：index.html 中 <script src="main.js">
 // ===================================================================
-// 只有 3D 一节用外部库 three.js（index.html 里先从 CDN 读进来），其余都不用库
-// 工具函数 → 数字切换 → 黄色测量框 → 十字光标 → 面板图 → 循环图 → 3D 共用部分 → 3D 组装 → 实时预览 → 节点网络
+// 只有 3D 两节用外部库 three.js（index.html 里先从 CDN 读进来），其余都不用库；声音用浏览器自带的 Web Audio
+// 工具函数 → 数字切换 → 黄色测量框 → 十字光标 → 面板图 → 循环图 → 声音 → 3D 共用部分 → 3D 组装 → 实时预览 → 节点网络
 // ===================================================================
 
 // 循环图数据: config/timeline.json 2026-11-24 ver
@@ -237,9 +237,157 @@ if (!RM) (function tick(now) {
   requestAnimationFrame(tick);
 })(performance.now());
 
+/* ---- sound: four layers of coprime length under the 50 s picture loop ---- */
+// ----- 声音：四层长度互质的循环（31／37／43／71 秒），压在 50 秒的画面循环下面 -----
+// 网页不放成片的母带（45 分钟太大），而是照母带的做法现场合成，结果和母带一样：
+//   母带(T) ＝ [ 四层各自从片头连续平铺 × 各自的 50 秒音量走势 ] 相加 × 总音量走势      （T 是成片时间，秒）
+// 所以只要四个循环文件，加上下面 SOUND 里的几条走势，用浏览器自带的 Web Audio 就能放出来，不用库。
+//
+// SOUND 数据：照抄 config/timeline.json 的 audio 部分（时间线 ss-timeline-v03-2026-12-08），改声音时这里跟着改。
+//   loop    画面循环长度；film 成片长度（54 个循环 ＝ 2700 秒）
+//   pad     每个文件首尾各多带的 1 秒：开头接着这一层的最后 1 秒，结尾接着最前 1 秒。
+//           压缩编码在文件两端不准，播放时只循环中间那一段（loopStart–loopEnd），接缝就听不出来
+//   master  总音量走势：每个循环开头 0.25 秒淡入、最后 1 秒淡出
+//   layers  每层：id、文件、长度（秒）、env＝这一层在 50 秒循环里的音量走势 [秒, 音量]，直线过渡（和 DATA.gains 一个写法）
+//     A 伽利略（全右）：15 秒 G 窗亮起时进来；冲突段（23–36 秒）跟着 G 窗一明一暗；44–46 秒退出
+//     B 沙伊纳（全左）：一开始轻声，8 秒后正常音量；冲突段跟着 S 窗明暗；44.4–48 秒退出
+//     C 低音（居中）：一直在，决定段（36–44 秒）加重一倍
+//     D 印刷机录音（立体声）：音量不变
+const SOUND = {
+  loop: 50, film: 2700, pad: 1,
+  master: [[0, 0], [0.25, 1], [49, 1], [50, 0]],
+  layers: [
+    { id: 'A', file: 'audio/layerA_31s.m4a', seconds: 31,
+      env: [[0, 0], [15, 0], [15.4, 0.7], [23, 0.7], [23.4, 0.233333], [25, 0.233333], [25.2667, 0.7], [27.1333, 0.7], [27.4, 0.233333], [29, 0.233333], [29.2667, 0.7], [31.1333, 0.7], [31.4, 0.233333], [33, 0.233333], [33.2667, 0.7], [35.1333, 0.7], [35.4, 0.233333], [36, 0.233333], [36.32, 0.7], [44, 0.7], [46, 0], [50, 0]] },
+    { id: 'B', file: 'audio/layerB_37s.m4a', seconds: 37,
+      env: [[0, 0], [1, 0.35], [8, 0.35], [8.4, 0.7], [25.1333, 0.7], [25.4, 0.233333], [27, 0.233333], [27.2667, 0.7], [29.1333, 0.7], [29.4, 0.233333], [31, 0.233333], [31.2667, 0.7], [33.1333, 0.7], [33.4, 0.233333], [35, 0.233333], [35.2667, 0.7], [44.4, 0.7], [48, 0], [50, 0]] },
+    { id: 'C', file: 'audio/layerC_43s.m4a', seconds: 43,
+      env: [[0, 0.4], [36, 0.4], [36.4, 0.8], [44, 0.8], [49, 0.4], [50, 0.4]] },
+    { id: 'D', file: 'audio/layerD_71s.m4a', seconds: 71,
+      env: [[0, 1], [50, 1]] }
+  ]
+};
+// soundGraph(音频环境, 四个解码好的文件, 起点 t0, 循环数, 从第几秒开始)：把整部声音"排"好。
+// 每层一条线：循环播放的声源 → env（按 50 秒走势变音量）→ mute（这一层的开关）→ bus（总音量走势）→ 扬声器。
+// 音量走势不是每帧去改，而是一开始就把每个折点按时间排进去（linearRampToValueAtTime＝到那个时刻直线变到那个值），
+// 由浏览器的音频线程按采样执行，页面卡顿或切到后台也不会走样。t0 是成片时间 0 对应的音频时钟时刻。
+function soundGraph(ctx, bufs, t0, loops, T) {
+  T = T || 0;                                      // 从成片的第 T 秒开始放（拖时间条时不是从头）
+  const k0 = Math.floor(T / SOUND.loop), tl = T - k0 * SOUND.loop, start = t0 + T;
+  // 浏览器不接受"过去"的时刻，所以先算出第 T 秒这一刻该是多大音量，从这里设起，只排它之后的折点
+  const sched = (param, keys) => {
+    param.setValueAtTime(gain(keys, tl), start);
+    for (let k = k0; k < loops; k++) keys.forEach(([s, v], i) => {
+      const t = t0 + k * SOUND.loop + s;
+      if (t <= start) return;
+      // 每个循环的第一个点直接设值，后面的点从前一个点直线变过来
+      if (i === 0) param.setValueAtTime(v, t); else param.linearRampToValueAtTime(v, t);
+    });
+  };
+  const bus = ctx.createGain(); bus.connect(ctx.destination);
+  sched(bus.gain, SOUND.master);
+  const mutes = {}, srcs = [];
+  SOUND.layers.forEach(L => {
+    const src = ctx.createBufferSource(), env = ctx.createGain(), mute = ctx.createGain();
+    // 只循环文件中间那一段：从 pad 秒到 pad＋长度 秒。各层长度不同，所以各转各的，不在画面循环的边界重来
+    src.buffer = bufs[L.id]; src.loop = true; src.loopStart = SOUND.pad; src.loopEnd = SOUND.pad + L.seconds;
+    sched(env.gain, L.env);
+    src.connect(env); env.connect(mute); mute.connect(bus);
+    // 第 T 秒时这一层转到了自己的第几秒：T 对它的长度取余
+    src.start(start, SOUND.pad + T % L.seconds); src.stop(t0 + loops * SOUND.loop);
+    mutes[L.id] = mute; srcs.push(src);
+  });
+  // kill()：整个拆掉（换位置重排之前用）
+  const kill = () => { srcs.forEach(x => { try { x.stop(); } catch (err) {} }); bus.disconnect(); };
+  return { bus, mutes, kill };
+}
+// SND：声音的开关和时钟，Sound 一节和 Preview 一节共用（两处的按钮控制的是同一个声音）。
+//   state  off 没开过 / loading 正在读文件 / on 在播 / paused 暂停 / error 读不到
+//   time() 现在的成片时间（秒）；没在播也没暂停时是 null
+const SND = {
+  state: 'off', ctx: null, t0: 0, graph: null, bufs: null, muted: {}, seek() {}, pause() {},
+  time() { return this.graph ? Math.min(SOUND.film, Math.max(0, this.ctx.currentTime - this.t0)) : null; }
+};
+(function () {
+  const btns = $$('[data-snd]'), sndt = $('#sndt'), rows = $$('#tracks .trk');
+  if (!btns.length) return;
+  const LABEL = { off: 'Play sound', loading: 'Loading…', on: 'Pause sound', paused: 'Play sound', error: 'Sound unavailable' };
+  const paint = () => btns.forEach(b => { b.textContent = LABEL[SND.state]; b.setAttribute('aria-pressed', String(SND.state === 'on')); b.disabled = SND.state === 'loading' || SND.state === 'error'; });
+  // startAt(T)：从成片的第 T 秒开始排一遍（T＝0 是从头）。先拆掉旧的；t0 是"成片 0 秒"对应的音频时钟时刻
+  const startAt = T => {
+    if (SND.graph) SND.graph.kill();
+    SND.t0 = SND.ctx.currentTime + 0.06 - T;              // 留 0.06 秒给浏览器准备
+    SND.graph = soundGraph(SND.ctx, SND.bufs, SND.t0, SOUND.film / SOUND.loop, T);
+    SOUND.layers.forEach(L => { if (SND.muted[L.id]) SND.graph.mutes[L.id].gain.value = 0; });
+  };
+  const begin = () => { startAt(0); SND.state = 'on'; paint(); };
+  // 给 Preview 的时间条用：seek(T) 跳到成片第 T 秒（在播或暂停时才有意义）；pause() 在播就暂停
+  SND.seek = T => { if (SND.state === 'on' || SND.state === 'paused') startAt(Math.min(SOUND.film - 0.1, Math.max(0, T))); };
+  SND.pause = () => { if (SND.state === 'on') toggle(); };
+  // toggle()：按钮按下。浏览器规定声音必须由访客的一次点击开始，所以音频环境在这里才建
+  async function toggle() {
+    if (SND.state === 'loading' || SND.state === 'error') return;
+    if (SND.state === 'on') { SND.state = 'paused'; paint(); SND.ctx.suspend(); return; }       // 暂停：时钟一起停，回来接着播
+    if (SND.state === 'paused') { await SND.ctx.resume(); SND.state = 'on'; paint(); return; }
+    try {
+      if (!SND.ctx) SND.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      SND.ctx.resume();
+      if (!SND.bufs) {
+        SND.state = 'loading'; paint();
+        // 四个文件一起读，读完解码成可以直接播放的波形
+        const list = await Promise.all(SOUND.layers.map(async L => {
+          const ab = await (await fetch(L.file)).arrayBuffer();
+          return [L.id, await new Promise((ok, no) => SND.ctx.decodeAudioData(ab, ok, no))];
+        }));
+        SND.bufs = Object.fromEntries(list);
+      }
+      begin();
+    } catch (err) { SND.state = 'error'; paint(); }
+  }
+  btns.forEach(b => b.addEventListener('click', toggle));
+  // 每一层那一行是个开关：点一下静音这一层，再点恢复（0.03 秒内渐变，免得"啪"一声）
+  rows.forEach(r => {
+    const id = r.dataset.layer; if (!id) return;
+    r.addEventListener('click', () => {
+      SND.muted[id] = !SND.muted[id];
+      r.setAttribute('aria-pressed', String(!SND.muted[id]));
+      if (SND.graph) SND.graph.mutes[id].gain.setTargetAtTime(SND.muted[id] ? 0 : 1, SND.ctx.currentTime, 0.03);
+    });
+  });
+  // 图：五条轨道（画面＋四层）。每条的方框宽度＝它的长度（71 秒占满一行），竖线在方框里从左走到右再回到左；
+  // 五条竖线走得一样快、折返的地方不同，所以彼此越错越开——这就是"互质"看得见的样子。
+  // 方框的深浅＝这一层此刻的音量（画面那一条不变），冲突段能看到 A、B 一明一暗。
+  const LMAX = 71, ENV = Object.fromEntries(SOUND.layers.map(L => [L.id, L.env]));
+  const PHN = $$('#phases .phase').map(n => [+n.dataset.a, +n.dataset.b, $('.row span', n).textContent]);
+  rows.forEach(r => { r._len = +r.dataset.len; r._tile = $('.tile', r); r._hd = $('.hd', r); r._lv = $('.lv', r); r._tile.style.width = (r._len / LMAX * 100) + '%'; });
+  let last = -1;
+  (function frame() {
+    let T = SND.time();
+    if (T !== null && T >= SOUND.film && SND.state === 'on') { SND.graph.kill(); SND.graph = null; SND.state = 'off'; paint(); T = null; }   // 45 分钟播完，回到开头
+    const shown = T === null ? 0 : T;
+    if (shown !== last) {
+      last = shown;
+      const tl = shown % SOUND.loop;
+      rows.forEach(r => {
+        r._hd.style.left = ((shown % r._len) / LMAX * 100) + '%';
+        if (r.dataset.layer) {
+          const g = gain(ENV[r.dataset.layer], tl) * gain(SOUND.master, tl);
+          r._tile.style.setProperty('--lv', g.toFixed(3));
+          r._lv.textContent = g.toFixed(2);
+        }
+      });
+      const mm = Math.floor(shown / 60), ss = (shown % 60).toFixed(1).padStart(4, '0');
+      const ph = (PHN.find(p => tl >= p[0] && tl < p[1]) || PHN[PHN.length - 1] || [0, 0, ''])[2];
+      sndt.textContent = 'T ' + String(mm).padStart(2, '0') + ':' + ss + '  ·  loop ' + String(Math.min(54, Math.floor(shown / SOUND.loop) + 1)).padStart(2, '0') + ' / 54  ·  ' + ph;
+    }
+    requestAnimationFrame(frame);
+  })();
+  paint();
+})();
+
 /* ---- 3D: one model, used by the assembly and the preview ---- */
 // ----- 3D 共用部分：组装和实时预览两节用同一套零件、材质和灯光 -----
-// 零件来自 models.js（木框、内支架、面板、屏幕模组）；两根销直接用圆柱画。2026-12-09 起不再画屏幕托架和挡条。
+// 零件来自 models.js（木框、内支架、面板、屏幕模组）。2026-12-09 起不再画屏幕托架、挡条和两根销。
 // makeModel(画布)：在这块画布上建好渲染器、场景、镜头、拖动转模型的控件和全部零件，都放在装好的位置。
 // 没有 three.js、模型数据或 WebGL 时返回 null，调用的一方改显示一行说明文字。
 function makeModel(canvas) {
@@ -278,8 +426,7 @@ function makeModel(canvas) {
     frame: std({ color: 0x3d281d, roughness: 0.72, envMapIntensity: 0.6 }),                 // 胡桃木
     inner: std({ color: 0x2b2e2f, roughness: 0.8 }),                                        // 尼龙打印件，深灰
     copper: std({ color: 0xe09460, metalness: 1, roughness: 0.3, envMapIntensity: 1.25 }), // 铜板
-    module: std({ color: 0x0b0b0c, roughness: 0.28, envMapIntensity: 0.7 }),                // 屏幕模组
-    steel: std({ color: 0xc9cccf, metalness: 1, roughness: 0.35 })                          // 不锈钢销
+    module: std({ color: 0x0b0b0c, roughness: 0.28, envMapIntensity: 0.7 })                // 屏幕模组
   };
   const edgeMat = new THREE.LineBasicMaterial({ color: 0x121211, transparent: true, opacity: 0.45 });
   // solid(零件名, 材质)：从 models.js 读出这个零件，做成"面＋边线"的一组
@@ -306,19 +453,11 @@ function makeModel(canvas) {
   const lit = new THREE.Mesh(new THREE.CircleGeometry(PLACE.lit_radius || 88.775, 128), litMat);
   lit.position.z = -(PLACE.panel_back || 16.137) - 0.06;
   back.add(P.module, lit); scene.add(back);
-  // 两根 ⌀4 × 40 的销：从木框侧面 x = ±192 穿到 ±152，深 33.981（圆柱默认竖着，转 90° 横过来）
-  const pinGeo = new THREE.CylinderGeometry((PLACE.pin_dia || 4) / 2, (PLACE.pin_dia || 4) / 2, 40, 24);
-  const pins = [1, -1].map(s => {
-    const m = new THREE.Mesh(pinGeo, MAT.steel);
-    m.rotation.z = Math.PI / 2; m.position.set(s * 172, 0, -(PLACE.pin_depth || 33.981)); m.userData.s = s;
-    scene.add(m); return m;
-  });
-  // 鼠标拖动转模型；不缩放（免得滚轮卡住整页滚动）、不平移
   const controls = new THREE.OrbitControls(camera, canvas);
   controls.enableDamping = true; controls.dampingFactor = 0.09; controls.enablePan = false; controls.enableZoom = false;
   // 手机上手指拖动要用来滚动页面，所以触屏不转模型
   if (matchMedia('(pointer:coarse)').matches) { controls.enabled = false; canvas.style.touchAction = 'pan-y'; }
-  return { renderer, scene, camera, controls, P, inner, back, pins, litMat };
+  return { renderer, scene, camera, controls, P, inner, back, litMat };
 }
 // 3D 两节共用的小函数
 // ease：平滑的 0→1（两头慢中间快），超出 0–1 就停在 0 或 1
@@ -334,13 +473,13 @@ function orbit(camera, controls, az, el, d, tx, tz) {
 
 /* ---- assembly: the 3D model put together step by step ---- */
 // ----- 组装：3D 模型按下单说明里的顺序一步一步装起来 -----
-// 时间单位是"步"：0 到 5。第 k 步占 k−1 到 k 这一段；5 是装好、转到正面、屏幕亮。
+// 时间单位是"步"：0 到 4。第 k 步占 k−1 到 k 这一段；4 是装好、转到正面、屏幕亮。
 (function () {
   const stage = $('#stage'), canvas = $('#gl');
   if (!stage) return;
   const abar = $('#abar'), ahead = $('#ahead'), aheadt = $('#aheadt'), stagero = $('#stagero');
   const asegs = $$('#abar > div[data-a]'), asteps = $$('#asteps .st');
-  const N = 5, NAMES = ['Panel', 'Into the frame', 'Display', 'Pins', 'Front'];
+  const N = 4, NAMES = ['Panel', 'Into the frame', 'Display', 'Front'];
   // e(k, t)：第 k 步的零件还没装时是 1，装好以后是 0，装的过程中平滑变化
   const e = (k, t) => 1 - ease(t - (k - 1));
 
@@ -366,14 +505,14 @@ function orbit(camera, controls, az, el, d, tx, tz) {
     }).observe(stage);
   }
 
-  // camAt(t)：自动镜头。装的时候从右后上方看（零件都从背面进），第 5 步转到右前方看正面
+  // camAt(t)：自动镜头。装的时候从右后上方看（零件都从背面进），第 4 步转到右前方看正面
   function camAt(t) {
-    const f = ease(t - 4);
+    const f = ease(t - 3);
     // 窄屏（竖着的画面）退远一点，免得零件跑出画面
     const d = lerp(1750, 860, f) * Math.max(1, 1.5 / M.camera.aspect);
     orbit(M.camera, M.controls, lerp(145, 22, f), lerp(26, 9, f), d, 90 * e(1, t), -20 - 130 * e(2, t) - 130 * e(3, t));
   }
-  // pose(t)：把所有零件摆到第 t 步的位置，同时更新时间条和下面五段文字
+  // pose(t)：把所有零件摆到第 t 步的位置，同时更新时间条和下面四段文字
   let tNowA = N;
   function pose(t) {
     tNowA = t;
@@ -381,8 +520,7 @@ function orbit(camera, controls, az, el, d, tx, tz) {
       M.P.panel.position.x = 360 * e(1, t);               // 第 1 步：面板从 +x 的开口推进槽里
       M.inner.position.z = -280 * e(2, t);                // 第 2 步：内支架连面板从背面放进木框
       M.back.position.z = -520 * e(3, t);                 // 第 3 步：屏幕从背面放进去
-      M.pins.forEach(m => { m.position.x = m.userData.s * (172 + 110 * e(4, t)); });  // 第 4 步：两根销从两侧穿进去
-      M.litMat.opacity = ease(t - 4);                     // 第 5 步：屏幕亮起来
+      M.litMat.opacity = ease(t - 3);                     // 第 4 步：屏幕亮起来
       if (autoCam) camAt(t);
       needs = true;
     }
@@ -397,7 +535,7 @@ function orbit(camera, controls, az, el, d, tx, tz) {
     asegs.forEach(on); asteps.forEach(on);
     stagero.textContent = 'Step ' + k + ' / ' + N + ' · ' + NAMES[k - 1];
   }
-  // 自动播放：第一次滚到这里时从 0 装到 5，每步 2.2 秒，装好就停；减少动效时直接显示装好的样子
+  // 自动播放：第一次滚到这里时从 0 装到 4，每步 2.2 秒，装好就停；减少动效时直接显示装好的样子
   const STEP_MS = 2200;
   let playing = false, p0 = 0;
   pose(N);
@@ -443,11 +581,14 @@ function orbit(camera, controls, az, el, d, tx, tz) {
   const video = document.createElement('video');
   video.muted = true; video.loop = true; video.playsInline = true; video.preload = 'auto';
   video.setAttribute('muted', ''); video.setAttribute('playsinline', '');
-  video.src = 'assets/screen-loop.mp4';
+  // 先把整个视频读进内存，再交给视频元素。这样不管服务器支不支持"从中间开始读"，都能跳到任意一秒
+  // （跟声音对时、停在 43.5 秒都要跳）；读不到时退回直接给地址
+  const SRC = 'assets/screen-loop.mp4';
+  fetch(SRC).then(r => r.blob()).then(b => { video.src = URL.createObjectURL(b); run(); }).catch(() => { video.src = SRC; run(); });
   const tex = new THREE.VideoTexture(video);
   tex.encoding = THREE.sRGBEncoding;
   M.litMat.map = tex; M.litMat.needsUpdate = true;
-  // 减少动效：不播放，停在第 43.5 秒（七窗全亮）
+  // 减少动效：不自动播放，停在第 43.5 秒（七窗全亮），访客按 Play 才动
   if (RM) video.addEventListener('loadedmetadata', () => { video.currentTime = 43.5; }, { once: true });
   // 五个阶段的起止秒数和名字，直接读 Loop 一节的文字块，改那里这里就跟着变
   const PH = $$('#phases .phase').map(n => [+n.dataset.a, +n.dataset.b, $('.row span', n).textContent]);
@@ -460,21 +601,71 @@ function orbit(camera, controls, az, el, d, tx, tz) {
     M.renderer.setSize(w, h, false); M.camera.aspect = w / h; M.camera.updateProjectionMatrix();
     home();
   }).observe(stage);
-  // 只有舞台在屏幕上时才播放、才画；离开就暂停，省电
-  let visible = false;
-  const run = () => { if (visible && !RM) { const p = video.play(); if (p && p.catch) p.catch(() => {}); } else video.pause(); };
+  // 只有舞台在屏幕上时才播放、才画；离开就暂停，省电。
+  // held＝访客按了暂停（要求减少动效时一开始就是暂停）；drag＝正按着时间条拖，这时画面停在手指所在的秒数
+  let visible = false, held = RM, drag = null;
+  const pbtn = $('#pvpause');
+  const paintBtn = () => { pbtn.textContent = held ? 'Play' : 'Pause'; pbtn.setAttribute('aria-pressed', String(held)); };
+  const run = () => { if (visible && !held && drag === null) { const p = video.play(); if (p && p.catch) p.catch(() => {}); } else video.pause(); };
   if ('IntersectionObserver' in window) {
     new IntersectionObserver(es => es.forEach(en => { visible = en.isIntersecting; run(); }), { threshold: .15 }).observe(stage);
   } else { visible = true; run(); }
-  // 每一帧：在屏幕上就重画（视频每帧都在变），左上角写当前秒数和阶段
+  // 暂停按钮：画面停住，声音在播的话一起暂停；再按一次画面继续（声音要自己再点 Play sound）
+  pbtn.addEventListener('click', () => { held = !held; if (held) SND.pause(); paintBtn(); run(); });
+  paintBtn();
+
+  // ---- 时间条：和 Loop 一节的一样是五段，黄线＝画面现在的秒数；按住拖动可以跳到任意一秒 ----
+  const pbar = $('#pvbar'), phead = $('#pvhead'), pheadt = $('#pvheadt'), psegs = $$('#pvbar > div[data-a]');
+  const atP = ev => { const r = pbar.getBoundingClientRect(); return Math.min(L - 0.04, Math.max(0, (ev.clientX - r.left) / r.width * L)); };
+  // jump(t)：跳到循环的第 t 秒。声音开着（或暂停着）时声音一起跳，留在成片当前的那一个循环里
+  const jump = t => {
+    const T = SND.time();
+    if (T !== null) SND.seek(Math.floor(T / L) * L + t);
+    if (video.readyState >= 1) video.currentTime = t;
+  };
+  pbar.addEventListener('pointerdown', ev => { pbar.setPointerCapture(ev.pointerId); drag = atP(ev); run(); });
+  pbar.addEventListener('pointermove', ev => { if (drag !== null) drag = atP(ev); });
+  const drop = () => { if (drag === null) return; const t = drag; drag = null; jump(t); run(); };
+  pbar.addEventListener('pointerup', drop); pbar.addEventListener('pointercancel', drop);
+  // 键盘：左右方向键每次 1 秒（到头绕回），空格＝暂停／继续
+  pbar.addEventListener('keydown', ev => {
+    if (ev.key === ' ') { ev.preventDefault(); pbtn.click(); return; }
+    const d = ev.key === 'ArrowRight' ? 1 : ev.key === 'ArrowLeft' ? -1 : 0; if (!d) return;
+    ev.preventDefault(); jump(((video.currentTime || 0) + d + L) % L);
+  });
+
+  // 每一帧：在屏幕上就重画（视频每帧都在变），更新时间条和左上角的秒数、阶段
   let last = '';
   (function frame() {
     if (visible) {
       M.controls.update();
       M.renderer.render(M.scene, M.camera);
-      const t = video.currentTime || 0;
-      const s = 'T ' + t.toFixed(1).padStart(4, '0') + ' s · ' + phaseAt(t) + (video.paused && !RM ? ' · loading' : '');
-      if (s !== last) { ro.textContent = s; last = s; }
+      const sndOn = SND.state === 'on';
+      // 声音开始播了，画面就不能还停着
+      if (sndOn && held) { held = false; paintBtn(); run(); }
+      const can = t => video.seekable.length && video.seekable.end(video.seekable.length - 1) >= t && !video.seeking;
+      if (drag !== null) {
+        // 拖动中：画面跟手指（上一次跳转还没完成时先等一等）
+        if (video.readyState >= 1 && can(drag) && Math.abs(video.currentTime - drag) > 0.03) video.currentTime = drag;
+      } else if (sndOn && video.readyState >= 2) {
+        // 声音在播时，画面跟声音的时钟：成片时间对 50 取余就是画面该在的秒数，差了 0.3 秒以上就把视频拨过去
+        // （差值按循环算，49.9 和 0.1 只差 0.2 秒；seekable 是浏览器说"跳得过去"的范围，跳不过去的不跳）
+        const want = SND.time() % L, d = Math.abs(video.currentTime - want);
+        if (can(want) && Math.min(d, L - d) > 0.3) video.currentTime = want;
+      }
+      const t = drag !== null ? drag : (video.currentTime || 0);
+      const s = t.toFixed(1).padStart(4, '0') + (video.readyState < 2 ? 'l' : held ? 'p' : '');
+      if (s !== last) {
+        last = s;
+        const tt = 'T ' + t.toFixed(1).padStart(4, '0') + ' s';
+        ro.textContent = tt + ' · ' + phaseAt(t) + (video.readyState < 2 ? ' · loading' : held ? ' · paused' : '');
+        phead.style.left = (t / L * 100) + '%';
+        pheadt.textContent = tt;
+        pheadt.style.left = t > L * .86 ? 'auto' : '-2px';
+        pheadt.style.right = t > L * .86 ? '0' : 'auto';
+        pbar.setAttribute('aria-valuenow', t.toFixed(1));
+        psegs.forEach(n => n.classList.toggle('on', t >= +n.dataset.a && t < +n.dataset.b));
+      }
     }
     requestAnimationFrame(frame);
   })();

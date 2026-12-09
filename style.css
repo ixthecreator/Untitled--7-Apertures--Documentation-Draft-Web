@@ -155,11 +155,11 @@ h3{margin:2.2em 0 .5em;font:400 12px/1.4 var(--mono);letter-spacing:.04em;text-t
 /* 舞台左上角的小读数（第几步／第几秒）；pointer-events:none 让它不挡鼠标拖动 */
 .stage-ro{position:absolute;left:10px;top:8px;font:500 11px/1.5 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--ink);pointer-events:none}
 /* Assembly 在黑底上，时间条的线和填充改成纸色 */
-.asm .bar{border-color:var(--paper)}
-.asm .bar>div{border-right-color:var(--paper)}
-.asm .bar>div.on{background:var(--paper)}
+.asm .bar,.pv .bar{border-color:var(--paper)}
+.asm .bar>div,.pv .bar>div{border-right-color:var(--paper)}
+.asm .bar>div.on,.pv .bar>div.on{background:var(--paper)}
 /* 时间条下面五段步骤文字：五列（窄屏两列），当前这一步 .on 变成纸色底黑字 */
-.steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0 1px;margin-top:1.2em;font-size:14px;line-height:1.35}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 1px;margin-top:1.2em;font-size:14px;line-height:1.35}
 .st{padding:.5em .6em .7em;border-top:1px solid var(--dim-on-dark)}
 .st b{display:block;font:500 15px/1.3 var(--mono);margin-bottom:.35em}
 .st p{color:var(--dim)}
@@ -169,6 +169,39 @@ h3{margin:2.2em 0 .5em;font:400 12px/1.4 var(--mono);letter-spacing:.04em;text-t
 /* 实时预览：舞台用深底，屏幕的光才看得出来；左上角的读数改成浅色 */
 .stage.dark{background:#1d1d1c}
 .stage.dark .stage-ro{color:var(--dim-on-dark)}
+
+/* ---------- sound ---------- */
+/* .sbtn 播放／暂停按钮（Sound 和 Preview 共用）：等宽字、细边框，颜色跟所在色带；悬停或正在播放时变黄 */
+.sbtn{font:500 12px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;height:32px;padding:0 1em;background:none;color:inherit;border:1px solid currentColor;cursor:pointer}
+.sbtn:hover,.sbtn[aria-pressed=true]{background:var(--amber);border-color:var(--amber);color:var(--ink)}
+.sbtn:disabled{opacity:.5;cursor:default}
+/* Preview 舞台右上角的两个按钮（暂停画面、开关声音）：排成一行，深底上用浅色 */
+.stage-btns{position:absolute;right:10px;top:8px;display:flex;gap:6px;color:var(--dim-on-dark)}
+/* Preview 的时间条要按住拖，鼠标用左右箭头的样子；刻度在黑底上用浅灰 */
+.pv .bar{cursor:ew-resize}
+.pv .ticks{color:var(--dim-on-dark)}
+/* 按钮和右边的时间读数排成一行 */
+.sndctl{display:flex;flex-wrap:wrap;align-items:center;gap:.8em 1.4em;margin:1.4em 0 1em;font-size:13px}
+#sndt{white-space:pre}
+/* 轨道：每行三格——左边名字和长度（.tl），中间轨道（.lane），右边说明（.td）；窄屏时上下排。
+   四层那几行是 <button>，所以先把按钮自带的样子去掉。静音（aria-pressed=false）的那一行整行变淡 */
+.tracks{border-top:1px solid var(--ink)}
+.trk{display:grid;grid-template-columns:minmax(9em,13em) minmax(0,1fr) minmax(0,1.15fr);gap:.2em var(--g);align-items:start;width:100%;
+  padding:.7em 0;margin:0;border:0;border-bottom:1px solid var(--ink);background:none;color:inherit;font:inherit;text-align:left}
+button.trk{cursor:pointer}
+button.trk[aria-pressed=false]{opacity:.35}
+@media (max-width:820px){.trk{grid-template-columns:minmax(0,1fr)}}
+.tl{display:block;font-family:var(--mono);font-size:13px;line-height:1.4}
+.tl b{display:block;font-weight:500;font-size:clamp(17px,2vw,22px);letter-spacing:-.015em}
+.tl>span{color:var(--dim)}
+.td{display:block;font-size:14px;line-height:1.35;color:var(--dim)}
+/* .lane 整条代表 71 秒。.tile 是这一层的方框，宽度由 main.js 按"长度 ÷ 71"设；
+   方框里的填色透明度＝这一层此刻的音量（main.js 每帧改 --lv；画面那一行固定半透明）。.hd 是黄色竖线（位置 left 由 main.js 改） */
+.lane{position:relative;display:block;height:34px;margin-top:.25em}
+.tile{position:absolute;left:0;top:0;bottom:0;border:1px solid var(--ink);box-sizing:border-box}
+.tile::before{content:"";position:absolute;inset:0;background:var(--ink);opacity:var(--lv,0)}
+.pic .tile::before{opacity:.12}
+.hd{position:absolute;top:-4px;bottom:-4px;left:0;width:0;border-left:2px solid var(--amber)}
 
 /* ---------- network (TouchDesigner) ---------- */
 /* 网络编辑器：背景色、连线色都取自 TouchDesigner 的 TouchColors（在 network.js 里），这里只管外框、按钮和面板 */

@@ -4,9 +4,9 @@
   三个文件分工：index.html（这里）放内容；style.css 管样子；main.js 管所有会动、能交互的部分。
   另外三个数据文件由作品文件夹里的脚本生成，不要手改：models.js（3D 零件）、td/network.js 和 td/nodes.js（TouchDesigner 节点）。
 
-  页面从上到下八节，每节是一条横贯全页的色带，data-tone 决定底色（ink 黑、putty 灰、paper 纸白）：
+  页面从上到下九节，每节是一条横贯全页的色带，data-tone 决定底色（ink 黑、putty 灰、paper 纸白）：
     封面 → Assembly（3D 组装）→ Preview（3D 实时预览）→ The object（参数）→ Panel（孔位图和孔位表）
-    → Loop（50 秒循环）→ Network（TouchDesigner 网络）→ Log（过程记录）→ 页脚
+    → Loop（50 秒循环）→ Sound（声音）→ Network（TouchDesigner 网络）→ Log（过程记录）→ 页脚
 
   几个到处出现的属性，都是给 main.js 读的：
     data-m="文字"     鼠标移上去时，黄色测量框下面的标签写这句话
@@ -14,6 +14,8 @@
     data-id="C"       把图上的孔和表格里的行配成一对，互相点亮
     data-a / data-b   时间条的一格或一段文字对应的起止（Loop 里是秒，Assembly 里是步）
     data-size         封面标题：测量框标签后面加上这一行的像素宽高
+    data-snd          声音的播放／暂停按钮（Sound 和 Preview 各一个，控制同一个声音）
+    data-layer / data-len   Sound 里每条轨道是哪一层、多长（秒）
 -->
 <html lang="en">
 <head>
@@ -41,7 +43,7 @@
 </section>
 
 <!-- 组装：3D 模型（three.js，数据在 models.js），按下单说明里的顺序一步一步装起来。
-     时间条五格＝五步，data-a / data-b 是这一步在动画里的起止（单位：步）。改步骤时，这里的五格、刻度和五段文字一起改，main.js 里的 N 和 NAMES 也要改。 -->
+     时间条四格＝四步，data-a / data-b 是这一步在动画里的起止（单位：步）。改步骤时，这里的四格、刻度和四段文字一起改，main.js 里的 N 和 NAMES 也要改。 -->
 <section class="asm" data-tone="ink">
   <h2>Assembly</h2>
   <div class="stage" id="stage">
@@ -49,34 +51,43 @@
     <p class="fallback" id="fallback" hidden>The 3D view needs WebGL, which this browser has turned off.</p>
     <div class="stage-ro" id="stagero" aria-hidden="true"></div>
   </div>
-  <div class="bar" id="abar" role="slider" tabindex="0" aria-label="Assembly step" aria-valuemin="0" aria-valuemax="5" aria-valuenow="5">
+  <div class="bar" id="abar" role="slider" tabindex="0" aria-label="Assembly step" aria-valuemin="0" aria-valuemax="4" aria-valuenow="4">
     <div data-a="0" data-b="1" style="flex:1 0 0" title="Panel"></div>
     <div data-a="1" data-b="2" style="flex:1 0 0" title="Into the frame"></div>
     <div data-a="2" data-b="3" style="flex:1 0 0" title="Display"></div>
-    <div data-a="3" data-b="4" style="flex:1 0 0" title="Pins"></div>
-    <div data-a="4" data-b="5" style="flex:1 0 0" title="Front"></div>
-    <div class="head" id="ahead"><b id="aheadt">5 / 5</b></div>
+    <div data-a="3" data-b="4" style="flex:1 0 0" title="Front"></div>
+    <div class="head" id="ahead"><b id="aheadt">4 / 4</b></div>
   </div>
-  <div class="ticks"><span style="left:0%">0</span><span style="left:20%">1</span><span style="left:40%">2</span><span style="left:60%">3</span><span style="left:80%">4</span><span style="left:100%">5</span></div>
+  <div class="ticks"><span style="left:0%">0</span><span style="left:25%">1</span><span style="left:50%">2</span><span style="left:75%">3</span><span style="left:100%">4</span></div>
   <div class="steps" id="asteps">
     <div class="st" data-a="0" data-b="1"><b>1 Panel</b><p>The copper panel slides into the groove of the inner structure from its open side.</p></div>
     <div class="st" data-a="1" data-b="2"><b>2 Into the frame</b><p>Inner structure and panel go into the walnut frame from the back.</p></div>
     <div class="st" data-a="2" data-b="3"><b>3 Display</b><p>The round display follows from the back. Its glass meets the back of the panel.</p></div>
-    <div class="st" data-a="3" data-b="4"><b>4 Pins</b><p>Two ⌀4 × 40 pins go through the front pair of holes in the side walls of the frame. That this pair is free is still to be checked.</p></div>
-    <div class="st on" data-a="4" data-b="5"><b>5 Front</b><p>Seen from the front with the display on, at 43.5 s of the loop, when all seven windows are lit.</p></div>
+    <div class="st on" data-a="3" data-b="4"><b>4 Front</b><p>Seen from the front with the display on, at 43.5 s of the loop, when all seven windows are lit.</p></div>
   </div>
   <p class="note cap">Drawn from the CAD files of 27 Nov. The inner structure is not printed yet, so how it fits is still to be tried. Drag to turn the model; drag the bar to step through.</p>
 </section>
 
-<!-- 实时预览：装好的作品，拖动可以转；屏幕贴图是 assets/screen-loop.mp4（TD 渲出的 50 秒循环），按真实时间播放。代码在 main.js 的"实时预览"一段。 -->
+<!-- 实时预览：装好的作品，拖动可以转；屏幕贴图是 assets/screen-loop.mp4（TD 渲出的 50 秒循环），按真实时间播放。右上角两个按钮：#pvpause 暂停画面，带 data-snd 的开关声音；下面 #pvbar 是时间条。代码在 main.js 的"实时预览"一段。 -->
 <section class="pv" data-tone="ink">
   <h2>Preview</h2>
   <div class="stage dark" id="pvstage">
     <canvas id="pvgl" aria-label="3D model of the finished work, its display playing the 50 second loop"></canvas>
     <p class="fallback" id="pvfallback" hidden>The 3D view needs WebGL, which this browser has turned off.</p>
     <div class="stage-ro" id="pvro" aria-hidden="true"></div>
+    <div class="stage-btns"><button class="sbtn" id="pvpause" aria-pressed="false">Pause</button><button class="sbtn" data-snd aria-pressed="false">Play sound</button></div>
   </div>
-  <p class="note cap">The finished work with the display playing the 50 s loop as TouchDesigner renders it, in real time. Drag to turn the model; double-click to go back to the front.</p>
+  <!-- 时间条：和 Loop 一节的一样五段（data-a / data-b 是起止秒数），黄线跟着画面走；按住拖动跳到任意一秒。改阶段时间时两处一起改。 -->
+  <div class="bar" id="pvbar" role="slider" tabindex="0" aria-label="Time in the 50 second loop" aria-valuemin="0" aria-valuemax="50" aria-valuenow="0">
+    <div data-a="0" data-b="8" style="flex:8 0 0" title="Detection"></div>
+    <div data-a="8" data-b="23" style="flex:15 0 0" title="Interpretation"></div>
+    <div data-a="23" data-b="36" style="flex:13 0 0" title="Conflict"></div>
+    <div data-a="36" data-b="44" style="flex:8 0 0" title="Decision"></div>
+    <div data-a="44" data-b="50" style="flex:6 0 0" title="Dissolution"></div>
+    <div class="head" id="pvhead"><b id="pvheadt">T 00.0 s</b></div>
+  </div>
+  <div class="ticks"><span style="left:0%">0</span><span style="left:16%">8</span><span style="left:46%">23</span><span style="left:72%">36</span><span style="left:88%">44</span><span style="left:100%">50</span></div>
+  <p class="note cap">The finished work with the display playing the 50 s loop as TouchDesigner renders it, in real time. Drag to turn the model; double-click to go back to the front. Drag on the bar to go to any second of the loop. With the sound on, picture and sound move together.</p>
 </section>
 
 <!-- The object：作品的基本参数，一行一项。带 data-alt 的数值悬停时换成另一个单位（英寸、磅等），data-m 说明换成了什么 -->
@@ -188,6 +199,44 @@
   </div>
 </section>
 
+<!-- 声音：四层循环（audio/ 下四个文件）在浏览器里现场合成，做法和成片母带一样；代码和数据在 main.js 的"声音"一段。
+     #tracks 里五行：第一行是画面循环（只作对照），后四行各是一层，同时是这一层的静音开关（data-layer）。
+     data-len 是这一行的长度（秒）：方框宽度和竖线折返的位置都按它算。带 data-snd 的按钮是播放／暂停，Preview 一节里还有一个，控制同一个声音。 -->
+<section class="snd" data-tone="paper">
+  <h2>Sound</h2>
+  <p class="note">Four layers, 31, 37, 43 and 71 s long, run under the 50 s picture without stopping. No two of the lengths share a factor, so the layers never restart together: the four would line up again only after 40 days, and the film ends at 45 minutes. The picture sets how loud each layer is. Played here the way the film master is built, from the same four files.</p>
+  <div class="sndctl"><button class="sbtn" data-snd aria-pressed="false">Play sound</button><span class="mono" id="sndt" aria-live="off"></span></div>
+  <div class="tracks" id="tracks">
+    <div class="trk pic" data-len="50">
+      <span class="tl"><b>Picture</b><span>50 s</span></span>
+      <span class="lane"><i class="tile"></i><i class="hd"></i></span>
+      <span class="td">The loop of five phases. Each layer below follows it in loudness and keeps its own length.</span>
+    </div>
+    <button class="trk" data-layer="A" data-len="31" aria-pressed="true" title="Click to mute or unmute this layer">
+      <span class="tl"><b>A · Galileo</b><span>31 s · right · <span class="lv">0.00</span></span></span>
+      <span class="lane"><i class="tile"></i><i class="hd"></i></span>
+      <span class="td">One strike for each of his 38 plates, placed by the date of the observation: 2 June to 21 August 1612 laid on 31 s. All on one tone, 1089 Hz, for the one hour printed on his plates, “H. 14”. Enters with the G windows at 15 s.</span>
+    </button>
+    <button class="trk" data-layer="B" data-len="37" aria-pressed="true" title="Click to mute or unmute this layer">
+      <span class="tl"><b>B · Scheiner</b><span>37 s · left · <span class="lv">0.00</span></span></span>
+      <span class="lane"><i class="tile"></i><i class="hd"></i></span>
+      <span class="td">One strike for each of his 37 small discs, placed by date and hour: 23 October to 14 December 1611 laid on 37 s. The hour engraved on the disc picks the tone, hour 8 at 534 Hz up to hour 16 at 1223 Hz. Quiet in Detection, full from 8 s.</span>
+    </button>
+    <button class="trk" data-layer="C" data-len="43" aria-pressed="true" title="Click to mute or unmute this layer">
+      <span class="tl"><b>C · Panel</b><span>43 s · centre · <span class="lv">0.00</span></span></span>
+      <span class="lane"><i class="tile"></i><i class="hd"></i></span>
+      <span class="td">Long tones at 128.6, 304.3 and 304.4 Hz. The upper two beat against each other about every 8.6 s. Twice as loud in Decision.</span>
+    </button>
+    <button class="trk" data-layer="D" data-len="71" aria-pressed="true" title="Click to mute or unmute this layer">
+      <span class="tl"><b>D · Press</b><span>71 s · stereo · <span class="lv">0.00</span></span></span>
+      <span class="lane"><i class="tile"></i><i class="hd"></i></span>
+      <span class="td">An etching press at work, recorded in a print workshop in Valencia. Level constant, 12 dB down. The plates of 1612 and 1613 were printed from copper.</span>
+    </button>
+  </div>
+  <p class="note cap">The tones are the natural frequencies of this panel, computed from its outline, thickness and seven apertures for a plate hanging free. In Conflict, A and B trade places with the windows of their side. Click a layer to mute it.</p>
+  <p class="note cap">Layer D: “Etching Press (Tórculo) in Operation – Taller March, Valencia, Spain” by rrsania, <a href="https://freesound.org/people/rrsania/sounds/860328/">Freesound 860328</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Resampled, trimmed to 71 s with fades, lowered and looped.</p>
+</section>
+
 <!-- 节点网络：照 TouchDesigner 网络编辑器的样子画 SS_sunspots.tox。节点图片是 td/node/<名字>.png，位置、连线、参数在 td/network.js，
      都由作品文件夹里的 documentation/scripts/draft_td_network.py 生成；画网络、拖动、缩放的代码在 main.js 最后一段。 -->
 <section class="net" data-tone="ink">
@@ -231,12 +280,20 @@
     <div class="row"><span class="d">27 Nov</span><span>A milled front face accepted if the fabricator needs one.</span></div>
     <div class="row"><span class="d">27 Nov</span><span>Inner structure and cradle redrawn for nylon printing, with a key that closes the open side of the groove.</span></div>
     <div class="row"><span class="d">5 Dec</span><span>This draft page: a layout and motion study for the documentation.</span></div>
+    <div class="row"><span class="d">6 Dec</span><span>Sound changed from one channel to two: Scheiner on the left, Galileo on the right.</span></div>
+    <div class="row"><span class="d">6 Dec</span><span>Tones taken from the panel itself. Its natural frequencies were computed from the cut drawing and replace a 55 Hz scale that had no source.</span></div>
+    <div class="row"><span class="d">6 Dec</span><span>3D assembly and the TouchDesigner network added to this page.</span></div>
+    <div class="row"><span class="d">7 Dec</span><span>The panel is fixed in the frame and can no longer be struck hanging free. The tones stay computed, for a free plate.</span></div>
+    <div class="row"><span class="d">8 Dec</span><span>A fourth layer added: a recording of an etching press, its level chosen by ear. The 45 min film reissued with the new sound. The picture is unchanged.</span></div>
+    <div class="row"><span class="d">9 Dec</span><span>Preview and Sound added to this page. The model here is reduced to frame, inner structure, panel and display.</span></div>
   </div>
   <h3>Open</h3>
   <div class="log">
     <div class="row"><span class="d">Check</span><span>Whether the display in hand carries the touch cover glass. The cradle is drawn for one that does.</span></div>
     <div class="row"><span class="d">Check</span><span>What the ⌀4 holes in the side walls of the frame are used for. The cradle takes the front pair.</span></div>
     <div class="row"><span class="d">Make</span><span>Print the inner structure, key and cradle, and try them with the display.</span></div>
+    <div class="row"><span class="d">Check</span><span>The sound on the exciters of the finished piece. So far it has been heard on a computer only.</span></div>
+    <div class="row"><span class="d">Make</span><span>Rebuild the TouchDesigner project for the four layer sound. It plays the new master, but its layer operators still point at the first three files.</span></div>
     <div class="row"><span class="d">Add</span><span>Photographs of the panel, the assembly and the finished piece.</span></div>
   </div>
 </section>
