@@ -2,8 +2,8 @@
 // main.js: 所有动画合集
 // 引用：index.html 中 <script src="main.js">
 // ===================================================================
-// 无任何外部库
-// 工具函数 → 数字切换 → 黄色测量框 → 十字光标 → 面板图 → 循环图
+// 只有 3D 一节用外部库 three.js（index.html 里先从 CDN 读进来），其余都不用库
+// 工具函数 → 数字切换 → 黄色测量框 → 十字光标 → 面板图 → 循环图 → 3D 共用部分 → 3D 组装 → 实时预览 → 节点网络
 // ===================================================================
 
 // 循环图数据: config/timeline.json 2026-11-24 ver
@@ -29,6 +29,8 @@ const DATA = {
   }
 };
 
+// RM：访客的系统有没有开"减少动态效果"。开了就是 true，下面的自动播放和画线动画都不运行
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // $('选择器')：找页面上第一个符合的元素，第二个参数从限定的元素里面找
 const $ = (s, r) => (r || document).querySelector(s);
 // $$('选择器')：找所有符合的元素，返回普通数组，后面可以用 forEach 接
@@ -234,3 +236,512 @@ if (!RM) (function tick(now) {
   if (!held) { tNow = ((now - t0) / 1000) % L; if (tNow < 0) tNow += L; show(tNow); }
   requestAnimationFrame(tick);
 })(performance.now());
+
+/* ---- 3D: one model, used by the assembly and the preview ---- */
+// ----- 3D 共用部分：组装和实时预览两节用同一套零件、材质和灯光 -----
+// 零件来自 models.js（木框、内支架、面板、屏幕模组）；两根销直接用圆柱画。2026-12-09 起不再画屏幕托架和挡条。
+// makeModel(画布)：在这块画布上建好渲染器、场景、镜头、拖动转模型的控件和全部零件，都放在装好的位置。
+// 没有 three.js、模型数据或 WebGL 时返回 null，调用的一方改显示一行说明文字。
+function makeModel(canvas) {
+  if (!(window.THREE && window.MODELS && THREE.OrbitControls)) return null;
+  let renderer;
+  try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true }); } catch (err) { return null; }
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(28, 1.6, 20, 12000);
+  // 给金属反光用的小摄影棚：灰盒子、顶上一大块白光、两侧灯条（只用来算反射，不显示）
+  (function () {
+    const env = new THREE.Scene();
+    const basic = c => { const m = new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide }); m.color.convertSRGBToLinear(); return m; };
+    env.add(new THREE.Mesh(new THREE.BoxGeometry(40, 40, 40), basic(0x8a908e)));
+    const add = (w, h, c, p, r) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), basic(c)); m.position.set(...p); m.rotation.set(...r); env.add(m); };
+    add(30, 30, 0xffffff, [0, 19, 0], [Math.PI / 2, 0, 0]);
+    add(10, 26, 0xfff4e6, [-19, 2, 6], [0, Math.PI / 2, 0]);
+    add(8, 20, 0xdfe9f2, [19, 0, 8], [0, -Math.PI / 2, 0]);
+    add(26, 8, 0xffffff, [0, 6, 19], [0, Math.PI, 0]);
+    add(40, 40, 0x2a2c2b, [0, -19.5, 0], [-Math.PI / 2, 0, 0]);
+    const pm = new THREE.PMREMGenerator(renderer);
+    scene.environment = pm.fromScene(env, 0.03).texture;
+    pm.dispose();
+  })();
+  const keyLight = new THREE.DirectionalLight(0xffffff, 1.1); keyLight.position.set(-300, 500, 700); scene.add(keyLight);
+  const rim = new THREE.DirectionalLight(0xffffff, 0.6); rim.position.set(400, 300, -700); scene.add(rim);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x3a3f3d, 0.5));
+
+  // bytes(base64)：把 models.js 里的 base64 字符串变回二进制数组
+  const bytes = b64 => { const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u.buffer; };
+  // std(参数)：建一个有质感的材质；颜色按 sRGB 写，这里换成线性；polygonOffset 让边线不和面打架
+  const std = o => { const m = new THREE.MeshStandardMaterial(Object.assign({ side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }, o)); m.color.convertSRGBToLinear(); return m; };
+  const MAT = {
+    frame: std({ color: 0x3d281d, roughness: 0.72, envMapIntensity: 0.6 }),                 // 胡桃木
+    inner: std({ color: 0x2b2e2f, roughness: 0.8 }),                                        // 尼龙打印件，深灰
+    copper: std({ color: 0xe09460, metalness: 1, roughness: 0.3, envMapIntensity: 1.25 }), // 铜板
+    module: std({ color: 0x0b0b0c, roughness: 0.28, envMapIntensity: 0.7 }),                // 屏幕模组
+    steel: std({ color: 0xc9cccf, metalness: 1, roughness: 0.35 })                          // 不锈钢销
+  };
+  const edgeMat = new THREE.LineBasicMaterial({ color: 0x121211, transparent: true, opacity: 0.45 });
+  // solid(零件名, 材质)：从 models.js 读出这个零件，做成"面＋边线"的一组
+  const solid = (name, mat) => {
+    const m = window.MODELS[name], g = new THREE.BufferGeometry(), eg = new THREE.BufferGeometry(), grp = new THREE.Group();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(bytes(m.p)), 3));
+    g.setIndex(new THREE.BufferAttribute(m.wide ? new Uint32Array(bytes(m.i)) : new Uint16Array(bytes(m.i)), 1));
+    g.computeVertexNormals();
+    eg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(bytes(m.e)), 3));
+    grp.add(new THREE.Mesh(g, mat)); grp.add(new THREE.LineSegments(eg, edgeMat));
+    return grp;
+  };
+  const PLACE = window.MODELS_PLACE || {}, P = {};
+  P.frame = solid('frame', MAT.frame); scene.add(P.frame);
+  // 内支架这一组：内支架和面板，组装第 2 步一起放进木框
+  const inner = new THREE.Group();
+  P.inner = solid('inner', MAT.inner); P.panel = solid('panel', MAT.copper);
+  inner.add(P.inner, P.panel); scene.add(inner);
+  // 屏幕这一组：屏幕模组和发光的圆（贴在模组正面，从正面只能透过七个孔看到）
+  const back = new THREE.Group();
+  P.module = solid('module', MAT.module);
+  P.module.position.z = -0.12;                         // 模组往后让 0.12 mm，发光圆才在它正面之前
+  const litMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, transparent: true, opacity: 0 });
+  const lit = new THREE.Mesh(new THREE.CircleGeometry(PLACE.lit_radius || 88.775, 128), litMat);
+  lit.position.z = -(PLACE.panel_back || 16.137) - 0.06;
+  back.add(P.module, lit); scene.add(back);
+  // 两根 ⌀4 × 40 的销：从木框侧面 x = ±192 穿到 ±152，深 33.981（圆柱默认竖着，转 90° 横过来）
+  const pinGeo = new THREE.CylinderGeometry((PLACE.pin_dia || 4) / 2, (PLACE.pin_dia || 4) / 2, 40, 24);
+  const pins = [1, -1].map(s => {
+    const m = new THREE.Mesh(pinGeo, MAT.steel);
+    m.rotation.z = Math.PI / 2; m.position.set(s * 172, 0, -(PLACE.pin_depth || 33.981)); m.userData.s = s;
+    scene.add(m); return m;
+  });
+  // 鼠标拖动转模型；不缩放（免得滚轮卡住整页滚动）、不平移
+  const controls = new THREE.OrbitControls(camera, canvas);
+  controls.enableDamping = true; controls.dampingFactor = 0.09; controls.enablePan = false; controls.enableZoom = false;
+  // 手机上手指拖动要用来滚动页面，所以触屏不转模型
+  if (matchMedia('(pointer:coarse)').matches) { controls.enabled = false; canvas.style.touchAction = 'pan-y'; }
+  return { renderer, scene, camera, controls, P, inner, back, pins, litMat };
+}
+// 3D 两节共用的小函数
+// ease：平滑的 0→1（两头慢中间快），超出 0–1 就停在 0 或 1
+const ease = x => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
+const lerp = (a, b, f) => a + (b - a) * f;
+// orbit(镜头, 控件, 水平角, 仰角, 距离, 目标点)：把镜头放到目标点周围的这个方位（角度用度）
+function orbit(camera, controls, az, el, d, tx, tz) {
+  az *= Math.PI / 180; el *= Math.PI / 180;
+  controls.target.set(tx, 0, tz);
+  camera.position.set(tx + d * Math.cos(el) * Math.sin(az), d * Math.sin(el), tz + d * Math.cos(el) * Math.cos(az));
+  camera.lookAt(controls.target);
+}
+
+/* ---- assembly: the 3D model put together step by step ---- */
+// ----- 组装：3D 模型按下单说明里的顺序一步一步装起来 -----
+// 时间单位是"步"：0 到 5。第 k 步占 k−1 到 k 这一段；5 是装好、转到正面、屏幕亮。
+(function () {
+  const stage = $('#stage'), canvas = $('#gl');
+  if (!stage) return;
+  const abar = $('#abar'), ahead = $('#ahead'), aheadt = $('#aheadt'), stagero = $('#stagero');
+  const asegs = $$('#abar > div[data-a]'), asteps = $$('#asteps .st');
+  const N = 5, NAMES = ['Panel', 'Into the frame', 'Display', 'Pins', 'Front'];
+  // e(k, t)：第 k 步的零件还没装时是 1，装好以后是 0，装的过程中平滑变化
+  const e = (k, t) => 1 - ease(t - (k - 1));
+
+  // ---- 3D 场景（没有 three.js、模型数据或 WebGL 时跳过，只留时间条和文字）----
+  const M = makeModel(canvas);
+  if (!M) { canvas.hidden = true; $('#fallback').hidden = false; }
+  let needs = true, autoCam = true, seen = false;
+  if (M) {
+    // 屏幕画面：循环第 43.5 秒、七个窗全亮的那一帧
+    new THREE.TextureLoader().load('assets/screen.jpg', t => {
+      t.encoding = THREE.sRGBEncoding; t.anisotropy = M.renderer.capabilities.getMaxAnisotropy();
+      M.litMat.map = t; M.litMat.needsUpdate = true; needs = true;
+    });
+    // 访客自己转过以后，镜头不再自动走；双击画面恢复自动镜头
+    M.controls.addEventListener('start', () => { autoCam = false; });
+    M.controls.addEventListener('change', () => { needs = true; });
+    canvas.addEventListener('dblclick', () => { autoCam = true; pose(tNowA); });
+    // 舞台大小变了：重设画布和镜头比例
+    new ResizeObserver(() => {
+      const w = stage.clientWidth, h = stage.clientHeight;
+      M.renderer.setSize(w, h, false); M.camera.aspect = w / h; M.camera.updateProjectionMatrix();
+      if (autoCam) camAt(tNowA); needs = true;
+    }).observe(stage);
+  }
+
+  // camAt(t)：自动镜头。装的时候从右后上方看（零件都从背面进），第 5 步转到右前方看正面
+  function camAt(t) {
+    const f = ease(t - 4);
+    // 窄屏（竖着的画面）退远一点，免得零件跑出画面
+    const d = lerp(1750, 860, f) * Math.max(1, 1.5 / M.camera.aspect);
+    orbit(M.camera, M.controls, lerp(145, 22, f), lerp(26, 9, f), d, 90 * e(1, t), -20 - 130 * e(2, t) - 130 * e(3, t));
+  }
+  // pose(t)：把所有零件摆到第 t 步的位置，同时更新时间条和下面五段文字
+  let tNowA = N;
+  function pose(t) {
+    tNowA = t;
+    if (M) {
+      M.P.panel.position.x = 360 * e(1, t);               // 第 1 步：面板从 +x 的开口推进槽里
+      M.inner.position.z = -280 * e(2, t);                // 第 2 步：内支架连面板从背面放进木框
+      M.back.position.z = -520 * e(3, t);                 // 第 3 步：屏幕从背面放进去
+      M.pins.forEach(m => { m.position.x = m.userData.s * (172 + 110 * e(4, t)); });  // 第 4 步：两根销从两侧穿进去
+      M.litMat.opacity = ease(t - 4);                     // 第 5 步：屏幕亮起来
+      if (autoCam) camAt(t);
+      needs = true;
+    }
+    // 时间条上的黄线和标签；现在在第几步
+    const k = Math.min(N, Math.floor(t) + 1);
+    ahead.style.left = (t / N * 100) + '%';
+    aheadt.textContent = k + ' / ' + N;
+    aheadt.style.left = t > N * .86 ? 'auto' : '-2px';
+    aheadt.style.right = t > N * .86 ? '0' : 'auto';
+    abar.setAttribute('aria-valuenow', t.toFixed(2));
+    const on = n => { const a = +n.dataset.a, b = +n.dataset.b; n.classList.toggle('on', t >= a && (t < b || b === N)); };
+    asegs.forEach(on); asteps.forEach(on);
+    stagero.textContent = 'Step ' + k + ' / ' + N + ' · ' + NAMES[k - 1];
+  }
+  // 自动播放：第一次滚到这里时从 0 装到 5，每步 2.2 秒，装好就停；减少动效时直接显示装好的样子
+  const STEP_MS = 2200;
+  let playing = false, p0 = 0;
+  pose(N);
+  const play = () => { if (RM) return; playing = true; p0 = performance.now(); };
+  // 时间条：鼠标移动或按下就停止自动播放，跳到鼠标所在的位置
+  const atA = ev => { const r = abar.getBoundingClientRect(); return Math.min(N, Math.max(0, (ev.clientX - r.left) / r.width * N)); };
+  abar.addEventListener('pointermove', ev => { playing = false; pose(atA(ev)); });
+  abar.addEventListener('pointerdown', ev => { playing = false; pose(atA(ev)); });
+  // 键盘：左右方向键每次退后或前进四分之一步
+  abar.addEventListener('keydown', ev => {
+    const d = ev.key === 'ArrowRight' ? 1 : ev.key === 'ArrowLeft' ? -1 : 0; if (!d) return;
+    ev.preventDefault(); playing = false; pose(Math.min(N, Math.max(0, tNowA + d * .25)));
+  });
+  // 舞台露出一半时：第一次就开始播放；不在屏幕上时不画，省电
+  let visible = true;
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(es => es.forEach(en => {
+      visible = en.isIntersecting;
+      if (visible && !seen) { seen = true; play(); }
+      if (visible) needs = true;
+    }), { threshold: .5 }).observe(stage);
+  }
+  // 每一帧：播放中就往前走；转动有惯性要继续更新；有变化才重画
+  (function frame(now) {
+    if (playing) { const t = (now - p0) / STEP_MS; if (t >= N) { playing = false; pose(N); } else pose(t); }
+    if (M && M.controls.update()) needs = true;
+    if (M && needs && visible) { M.renderer.render(M.scene, M.camera); needs = false; }
+    requestAnimationFrame(frame);
+  })(performance.now());
+})();
+
+/* ---- preview: the finished work, free to turn, its screen playing the loop ---- */
+// ----- 实时预览：装好的作品，可以随便转；屏幕上按真实时间播 TD 渲出来的 50 秒循环 -----
+// 屏幕视频 assets/screen-loop.mp4：renders/frames_loop 的 1500 帧（30 fps）缩到 720 × 720 编成的 H.264，循环播放。
+(function () {
+  const stage = $('#pvstage'), canvas = $('#pvgl');
+  if (!stage) return;
+  const ro = $('#pvro');
+  const M = makeModel(canvas);
+  if (!M) { canvas.hidden = true; $('#pvfallback').hidden = false; return; }
+  M.litMat.opacity = 1;
+  // 视频元素不放进页面，只当贴图用；静音、循环、行内播放，浏览器才允许它自己播
+  const video = document.createElement('video');
+  video.muted = true; video.loop = true; video.playsInline = true; video.preload = 'auto';
+  video.setAttribute('muted', ''); video.setAttribute('playsinline', '');
+  video.src = 'assets/screen-loop.mp4';
+  const tex = new THREE.VideoTexture(video);
+  tex.encoding = THREE.sRGBEncoding;
+  M.litMat.map = tex; M.litMat.needsUpdate = true;
+  // 减少动效：不播放，停在第 43.5 秒（七窗全亮）
+  if (RM) video.addEventListener('loadedmetadata', () => { video.currentTime = 43.5; }, { once: true });
+  // 五个阶段的起止秒数和名字，直接读 Loop 一节的文字块，改那里这里就跟着变
+  const PH = $$('#phases .phase').map(n => [+n.dataset.a, +n.dataset.b, $('.row span', n).textContent]);
+  const phaseAt = t => (PH.find(p => t >= p[0] && t < p[1]) || PH[PH.length - 1] || [0, 0, ''])[2];
+  // home()：默认视角，右前方稍高一点看正面；窄屏退远一点
+  const home = () => orbit(M.camera, M.controls, 22, 9, 860 * Math.max(1, 1.5 / M.camera.aspect), 0, -20);
+  canvas.addEventListener('dblclick', home);
+  new ResizeObserver(() => {
+    const w = stage.clientWidth, h = stage.clientHeight;
+    M.renderer.setSize(w, h, false); M.camera.aspect = w / h; M.camera.updateProjectionMatrix();
+    home();
+  }).observe(stage);
+  // 只有舞台在屏幕上时才播放、才画；离开就暂停，省电
+  let visible = false;
+  const run = () => { if (visible && !RM) { const p = video.play(); if (p && p.catch) p.catch(() => {}); } else video.pause(); };
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(es => es.forEach(en => { visible = en.isIntersecting; run(); }), { threshold: .15 }).observe(stage);
+  } else { visible = true; run(); }
+  // 每一帧：在屏幕上就重画（视频每帧都在变），左上角写当前秒数和阶段
+  let last = '';
+  (function frame() {
+    if (visible) {
+      M.controls.update();
+      M.renderer.render(M.scene, M.camera);
+      const t = video.currentTime || 0;
+      const s = 'T ' + t.toFixed(1).padStart(4, '0') + ' s · ' + phaseAt(t) + (video.paused && !RM ? ' · loading' : '');
+      if (s !== last) { ro.textContent = s; last = s; }
+    }
+    requestAnimationFrame(frame);
+  })();
+})();
+
+/* ---- network: the TouchDesigner network, drawn the way its editor draws it ---- */
+// ----- 节点网络：照 TouchDesigner 网络编辑器画；可以平移、缩放、拖节点，点节点看参数，双击 TOP 看画面 -----
+// 这里不是真的 TouchDesigner，网页也不运行 .tox。所有内容事先由作品文件夹里的 draft_td_network.py 算好：
+//   td/network.js      每个节点的名字、类型、位置、大小、输入、参数，以及 TD 自己的配色（window.TD_NET，下面叫 N）
+//   td/node/<名字>.png  每个节点画成 TD 里的样子（节点框、旗标、预览、名字条）
+//   td/view/<名字>.png  每个 TOP 在循环第 43.5 秒的输出大图
+// 这一段只做三件事：把节点图片和连线摆到位置上；处理鼠标、触屏、键盘；显示参数面板和画面窗口。
+// 页面结构（index.html）：一张 <svg id="nedsvg">，里面一个 <g id="cam"> 当"镜头"，平移和缩放都只改它的 transform；
+// 镜头里从下到上四层：#links 参数引用的虚线 → #wires 连线 → #tiles 节点图片 → #sel 选中的黄框。
+// 两套坐标：网络坐标（节点的 X、Y，镜头里面用）和屏幕坐标（鼠标位置）。屏幕 = 网络 × view.k + (view.x, view.y)。
+(function () {
+  const ned = $('#ned'), N = window.TD_NET;
+  if (!ned || !N) return;
+  const svg = $('#nedsvg'), cam = $('#cam'), gW = $('#wires'), gT = $('#tiles'), gL = $('#links'), gS = $('#sel');
+  const tip = $('#nedtip'), par = $('#par');
+  // el(标签, 属性, 父元素)：新建一个 SVG 元素并挂到父元素下。SVG 元素必须用 createElementNS 带上这个命名空间才画得出来
+  const NS = 'http://www.w3.org/2000/svg';
+  const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+  ned.style.background = N.bg;
+  // 节点表；每个节点记下现在的位置（TD 的 x、y 是左下角，y 向上；SVG 里 y 向下，所以上边 = −(y + h)）
+  const byId = {};
+  N.nodes.forEach(n => { n.X = n.x; n.Y = -(n.y + n.h); byId[n.id] = n; });
+  // 停靠的 DAT：文件里存的是相对宿主的位置，跟着宿主走；默认收起（TD 里也可以隐藏停靠的节点）
+  const docked = N.nodes.filter(n => n.dock);
+  const place = n => { if (n.dock) { const h = byId[n.dock]; n.X = h.X + n.x; n.Y = h.Y - n.y; } };
+  docked.forEach(place);
+  let showDock = false, flow = !RM;
+  ned.classList.toggle('flowing', flow);
+  $('#nflow').setAttribute('aria-pressed', String(flow));
+  // fam(节点)：节点的家族。type 写成 "TOP:glsl" 这样，冒号前是家族（TOP 图像、CHOP 通道、DAT 数据、COMP 组件）
+  const fam = n => n.type.split(':')[0];
+  // 节点图片：PNG 左右各多出 4 个单位（接口伸出去的部分）
+  const PAD = 4;
+  N.nodes.forEach(n => {
+    n.img = el('image', { href: 'td/node/' + n.id + '.png', width: n.w + 2 * PAD, height: n.h, 'data-id': n.id }, gT);
+    if (n.dock) n.img.style.display = 'none';
+  });
+  // 连线：从上游的输出口到下游的输入口，两头水平出线的三次曲线（TD 的 spline 线）
+  const wires = [];
+  N.nodes.forEach(n => n.ins.forEach(src => {
+    if (!byId[src]) return;
+    const w = { a: byId[src], b: n };
+    w.hit = el('path', { class: 'whit' }, gW);
+    w.p = el('path', { class: 'wire', stroke: N.wire[fam(w.a)] }, gW);
+    w.f = el('path', { class: 'wire flow' }, gW);
+    w.hit.addEventListener('pointerenter', ev => { w.p.classList.add('hot'); showTip(ev, w.a.id + '  →  ' + w.b.id); });
+    w.hit.addEventListener('pointermove', ev => showTip(ev, w.a.id + '  →  ' + w.b.id));
+    w.hit.addEventListener('pointerleave', () => { w.p.classList.remove('hot'); tip.hidden = true; });
+    wires.push(w);
+  }));
+  // 灰色虚线：参数跟着别的节点走（cal 的圆跟 guide、window 显示 OUT）；停靠线：宿主到停靠的 DAT
+  const links = N.links.map(l => ({ a: byId[l.a], b: byId[l.b], p: el('path', { class: 'lnk', stroke: N.linkline }, gL) }));
+  const docks = docked.map(d => ({ a: byId[d.dock], b: d, p: el('path', { class: 'dockl', stroke: N.dockline, style: 'display:none' }, gL) }));
+  // outP / inP：节点输出口、输入口在网络里的位置（节点左上角 + 接口在节点里的位置）
+  // curve(起点, 终点)：三次贝塞尔曲线。两个控制点分别从起点往右、从终点往左水平伸出 k，所以线两头都是水平出入；
+  //   k 取水平距离的一半、最少 30，这样节点挨得很近或者线往回绕时也有一个圆滑的弯
+  // mid(节点)：节点框的中心（高度减掉 17 是去掉下面的名字条），虚线从中心连到中心
+  const outP = n => [n.X + n.pout[0], n.Y + n.pout[1]];
+  const inP = n => [n.X + n.pin[0], n.Y + n.pin[1]];
+  const curve = (p, q) => { const k = Math.max(30, Math.abs(q[0] - p[0]) * .5); return `M${p[0]},${p[1]} C${p[0] + k},${p[1]} ${q[0] - k},${q[1]} ${q[0]},${q[1]}`; };
+  const mid = n => [n.X + n.w / 2, n.Y + (n.h - 17) / 2];
+  // draw()：把所有节点、连线放到现在的位置（拖动节点时每一步都调）
+  function draw() {
+    N.nodes.forEach(n => { n.img.setAttribute('x', n.X - PAD); n.img.setAttribute('y', n.Y); });
+    wires.forEach(w => { const d = curve(outP(w.a), inP(w.b)); w.p.setAttribute('d', d); w.f.setAttribute('d', d); w.hit.setAttribute('d', d); });
+    links.forEach(l => { const p = mid(l.a), q = mid(l.b); l.p.setAttribute('d', `M${p[0]},${p[1]} L${q[0]},${q[1]}`); });
+    docks.forEach(l => { const p = mid(l.a), q = mid(l.b); l.p.setAttribute('d', `M${p[0]},${p[1]} L${q[0]},${q[1]}`); });
+    drawSel();
+  }
+  // 选中的节点：TD 里是黄框（picked）
+  let selId = null;
+  function drawSel() {
+    gS.innerHTML = '';
+    if (!selId) return;
+    const n = byId[selId];
+    el('rect', { x: n.X - 2, y: n.Y - 2, width: n.w + 4, height: n.h - 17 + 4, fill: 'none', stroke: N.picked, 'stroke-width': 2 }, gS);
+  }
+  // ---- 镜头：view = 平移 (x, y) 和缩放 k ----
+  const view = { x: 0, y: 0, k: .3 };
+  const apply = () => cam.setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`);
+  // home()：把现在看得见的节点全部放进画面（TD 里按 H）
+  function home() {
+    const vis = N.nodes.filter(n => !n.dock || showDock);
+    const x0 = Math.min(...vis.map(n => n.X)) - 20, x1 = Math.max(...vis.map(n => n.X + n.w)) + 20;
+    const y0 = Math.min(...vis.map(n => n.Y)) - 20, y1 = Math.max(...vis.map(n => n.Y + n.h)) + 20;
+    const W = ned.clientWidth, H = ned.clientHeight - 40;
+    view.k = Math.min(W / (x1 - x0), H / (y1 - y0));
+    view.x = (W - (x1 - x0) * view.k) / 2 - x0 * view.k;
+    view.y = 40 + (H - (y1 - y0) * view.k) / 2 - y0 * view.k;
+    apply();
+  }
+  // zoomAt(倍数, 屏幕上的点)：以这个点为中心缩放，缩放范围 0.1–4 倍
+  // 道理：鼠标指着的那个网络上的点，缩放前后要落在屏幕同一个位置 (cx, cy)。
+  //   缩放前它离镜头原点的屏幕距离是 cx − view.x，缩放后这段距离变成 f 倍，所以新的 view.x = cx − (cx − view.x) × f，y 同理
+  function zoomAt(f, cx, cy) {
+    const k = Math.min(4, Math.max(.1, view.k * f)); f = k / view.k;
+    view.x = cx - (cx - view.x) * f; view.y = cy - (cy - view.y) * f; view.k = k; apply();
+  }
+  const local = ev => { const r = svg.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; };
+  // 滚轮：按住 Ctrl 或 ⌘（触控板捏合也是这样发过来的）才缩放，不然让页面照常滚动
+  svg.addEventListener('wheel', ev => {
+    if (!ev.ctrlKey && !ev.metaKey) return;
+    ev.preventDefault(); const [x, y] = local(ev); zoomAt(Math.exp(-ev.deltaY * .01), x, y);
+  }, { passive: false });
+  // 拖动：按在节点上就拖节点，按在空白处就平移；两根手指就捏合缩放
+  // pts：现在按在屏幕上的每根手指（或鼠标）的位置，按 pointerId 记；有两个就是捏合
+  // drag：这一次按下的记录——按在哪个节点上（没有就是空白）、按下时的鼠标位置、镜头位置、节点位置、有没有真的拖动过
+  // pinch：捏合时记两指上一次的距离，距离变成几倍就缩放几倍
+  const pts = new Map();
+  let drag = null, pinch = null;
+  svg.addEventListener('pointerdown', ev => {
+    ev.preventDefault(); ned.focus({ preventScroll: true }); // 不让双击顺带选中旁边的文字；焦点给网络，H / + / − 键才管用
+    svg.setPointerCapture(ev.pointerId);
+    pts.set(ev.pointerId, local(ev));
+    if (pts.size === 2) {
+      const [a, b] = [...pts.values()];
+      pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]) }; drag = null; return;
+    }
+    const id = ev.target.getAttribute && ev.target.getAttribute('data-id');
+    drag = { id, sx: ev.clientX, sy: ev.clientY, moved: false, vx: view.x, vy: view.y };
+    if (id) { drag.nx = byId[id].X; drag.ny = byId[id].Y; drag.ox = byId[id].x; drag.oy = byId[id].y; }
+    else svg.classList.add('panning');
+  });
+  svg.addEventListener('pointermove', ev => {
+    if (!pts.has(ev.pointerId)) return;
+    pts.set(ev.pointerId, local(ev));
+    if (pinch && pts.size === 2) {
+      const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      zoomAt(d / pinch.d, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); pinch.d = d; return;
+    }
+    if (!drag) return;
+    const dx = ev.clientX - drag.sx, dy = ev.clientY - drag.sy;
+    if (Math.hypot(dx, dy) > 3) drag.moved = true;
+    if (!drag.moved) return;
+    if (drag.id) {
+      // 拖节点：换算成网络单位；停靠的 DAT 跟着宿主一起走
+      const n = byId[drag.id];
+      if (n.dock) { n.x = drag.ox + dx / view.k; n.y = drag.oy - dy / view.k; place(n); }
+      else { n.X = drag.nx + dx / view.k; n.Y = drag.ny + dy / view.k; docked.forEach(place); }
+      draw();
+    } else { view.x = drag.vx + dx; view.y = drag.vy + dy; apply(); }
+  });
+  const up = ev => {
+    pts.delete(ev.pointerId);
+    if (pts.size < 2) pinch = null;
+    if (drag && !drag.moved) {                             // 没动就是点了一下
+      select(drag.id);
+      // 同一个节点 0.35 秒内点两下＝双击：打开它的画面（TD 里是右键 View...）。
+      // 不用 dblclick 事件，因为按下时抓了指针，dblclick 会落在整张 svg 上，认不出是哪个节点
+      const now = performance.now();
+      if (drag.id && lastTap.id === drag.id && now - lastTap.t < 350) { viewer(drag.id); lastTap.id = null; }
+      else { lastTap.id = drag.id; lastTap.t = now; }
+    }
+    drag = null; svg.classList.remove('panning');
+  };
+  const lastTap = { id: null, t: 0 };
+  svg.addEventListener('pointerup', up);
+  svg.addEventListener('pointercancel', up);
+  // 鼠标移到节点上：它的进出连线变黄，旁边写名字和类型
+  gT.addEventListener('pointerover', ev => {
+    const id = ev.target.getAttribute('data-id'); if (!id || drag) return;
+    wires.forEach(w => w.p.classList.toggle('hot', w.a.id === id || w.b.id === id));
+    showTip(ev, id + '   ' + byId[id].type.replace(':', ' '));
+  });
+  gT.addEventListener('pointerout', () => { wires.forEach(w => w.p.classList.remove('hot')); tip.hidden = true; });
+  function showTip(ev, text) {
+    if (drag && drag.moved) return;
+    const [x, y] = local(ev); tip.textContent = text; tip.hidden = false;
+    tip.style.left = Math.min(x + 12, ned.clientWidth - tip.offsetWidth - 4) + 'px'; tip.style.top = (y + 14) + 'px';
+  }
+  // ---- 参数面板 ----
+  // select(节点名)：选中一个节点，画黄框，右边面板列出它的参数；select(null) 取消选中、收起面板。
+  // 每条参数在 network.js 里是 [显示名, 参数名, 值, 表达式, 是否引擎写的]：
+  //   显示名来自 TD 的参数帮助文件（例如 radiusx 显示成 Radius），鼠标停在上面能看到原来的参数名；
+  //   有表达式就在值下面用蓝字写出来；引擎（engine 这个 DAT 里的 Python）在 43.5 秒写进去的值，前面标 "engine, 43.5 s"
+  const FAMCOL = { TOP: N.wire.TOP, CHOP: N.wire.CHOP, DAT: N.wire.DAT, COMP: N.wire.COMP };
+  function select(id) {
+    selId = id; drawSel();
+    if (!id) { par.hidden = true; return; }
+    const n = byId[id], [f, t] = n.type.split(':');
+    $('#parfam').textContent = f; $('#parfam').style.background = FAMCOL[f];
+    $('#partype').textContent = t;
+    $('#parname').textContent = n.id + (n.dock ? '   (docked on ' + n.dock + ')' : '');
+    const rows = $('#parrows'); rows.innerHTML = '';
+    if (!n.params.length) rows.innerHTML = '<div class="prow"><span class="l"></span><span class="v">all parameters at their defaults</span></div>';
+    n.params.forEach(([lab, key, val, ex, eng]) => {
+      const r = document.createElement('div'); r.className = 'prow';
+      const l = document.createElement('span'); l.className = 'l'; l.textContent = lab; l.title = key;
+      const v = document.createElement('span'); v.className = 'v';
+      v.textContent = val;
+      if (ex) { const i = document.createElement('i'); i.textContent = ex; v.appendChild(i); }
+      if (eng) { const e = document.createElement('em'); e.textContent = 'engine, ' + N.t + ' s'; v.prepend(e); }
+      r.append(l, v); rows.appendChild(r);
+    });
+    $('#parview').hidden = !n.view;
+    $('#parcard').hidden = !(window.TD_NODES || []).some(c => c.id === id);
+    par.hidden = false;
+    clearTimeout(revealT); revealT = setTimeout(() => reveal(n), 380);   // 等一等再挪，免得双击的第二下落空
+  }
+  let revealT = 0;
+  // reveal(节点)：参数面板盖住了选中的节点时，把画面往左平移，让节点露在面板左边
+  function reveal(n) {
+    const free = par.offsetLeft - 16;                       // 面板左边还空着的宽度
+    if (free < 120) return;                                 // 窄屏面板几乎占满，就不挪
+    const sx0 = view.x + n.X * view.k, sx1 = view.x + (n.X + n.w) * view.k;
+    if (sx1 <= free && sx0 >= 0) return;
+    view.x += free / 2 - (sx0 + sx1) / 2; apply();
+  }
+  $('#parx').addEventListener('click', () => select(null));
+  $('#parview').addEventListener('click', () => viewer(selId));
+  $('#parcard').addEventListener('click', () => { const c = (window.TD_NODES || []).findIndex(c => c.id === selId); if (c >= 0) openCard(c); });
+  // ---- 画面窗口：这个 TOP 在 43.5 秒的输出 ----
+  function viewer(id) {
+    if (!byId[id] || !byId[id].view) return;
+    $('#fvname').textContent = id + '   ' + N.t + ' s';
+    $('#fvimg').src = 'td/view/' + id + '.png'; $('#fvimg').alt = 'Output of ' + id + ' at ' + N.t + ' s';
+    $('#fv').hidden = false;
+  }
+  $('#fvx').addEventListener('click', () => { $('#fv').hidden = true; });
+  // ---- 工具条 ----
+  $('#nhome').addEventListener('click', home);
+  $('#nin').addEventListener('click', () => zoomAt(1.25, ned.clientWidth / 2, ned.clientHeight / 2));
+  $('#nout').addEventListener('click', () => zoomAt(.8, ned.clientWidth / 2, ned.clientHeight / 2));
+  const toggle = (btn, on) => { btn.setAttribute('aria-pressed', String(on)); };
+  $('#nlinks').addEventListener('click', e => { const on = ned.classList.toggle('nolinks'); toggle(e.currentTarget, !on); });
+  $('#nflow').addEventListener('click', e => { flow = !flow; ned.classList.toggle('flowing', flow); toggle(e.currentTarget, flow); });
+  $('#ndock').addEventListener('click', e => {
+    showDock = !showDock; toggle(e.currentTarget, showDock);
+    docked.forEach(n => { n.img.style.display = showDock ? '' : 'none'; });
+    docks.forEach(l => { l.p.style.display = showDock ? '' : 'none'; });
+    if (!showDock && selId && byId[selId].dock) select(null);
+  });
+  // 键盘：先点一下编辑器，再按 H 回到全图，+ / − 缩放，Esc 关掉面板
+  ned.tabIndex = 0;
+  ned.addEventListener('keydown', ev => {
+    if (ev.key === 'h' || ev.key === 'H') home();
+    else if (ev.key === '+' || ev.key === '=') zoomAt(1.25, ned.clientWidth / 2, ned.clientHeight / 2);
+    else if (ev.key === '-') zoomAt(.8, ned.clientWidth / 2, ned.clientHeight / 2);
+    else if (ev.key === 'Escape') { select(null); $('#fv').hidden = true; }
+    else return;
+    ev.preventDefault();
+  });
+  draw(); home();
+  // 编辑器大小变了（窗口缩放）就重新放回全图
+  new ResizeObserver(() => home()).observe(ned);
+
+  // ---- 卡片大图：参数面板里的 Card 按钮打开之前画的瑞士风格卡片，左右键翻页 ----
+  const lb = $('#lb'), lbimg = $('#lbimg'), lbcap = $('#lbcap'), cards = window.TD_NODES || [];
+  let cur = 0;
+  function openCard(i) {
+    cur = (i + cards.length) % cards.length;
+    const c = cards[cur];
+    lbimg.src = 'td/' + c.id + '.png'; lbimg.alt = c.id + ': ' + c.role;
+    lbcap.textContent = String(c.n).padStart(3, '0') + ' / ' + cards.length + '  ' + c.id;
+    if (!lb.open) lb.showModal();
+  }
+  $('#lbprev').addEventListener('click', () => openCard(cur - 1));
+  $('#lbnext').addEventListener('click', () => openCard(cur + 1));
+  $('#lbclose').addEventListener('click', () => lb.close());
+  lb.addEventListener('click', ev => { if (ev.target === lb) lb.close(); });
+  lb.addEventListener('keydown', ev => {
+    if (ev.key === 'ArrowRight') { ev.preventDefault(); openCard(cur + 1); }
+    if (ev.key === 'ArrowLeft') { ev.preventDefault(); openCard(cur - 1); }
+  });
+})();

@@ -1,9 +1,26 @@
 <!DOCTYPE html>
+<!--
+  index.html：draft 网页的结构和全部文字。固定网页，没有构建步骤，改完直接生效。
+  三个文件分工：index.html（这里）放内容；style.css 管样子；main.js 管所有会动、能交互的部分。
+  另外三个数据文件由作品文件夹里的脚本生成，不要手改：models.js（3D 零件）、td/network.js 和 td/nodes.js（TouchDesigner 节点）。
+
+  页面从上到下八节，每节是一条横贯全页的色带，data-tone 决定底色（ink 黑、putty 灰、paper 纸白）：
+    封面 → Assembly（3D 组装）→ Preview（3D 实时预览）→ The object（参数）→ Panel（孔位图和孔位表）
+    → Loop（50 秒循环）→ Network（TouchDesigner 网络）→ Log（过程记录）→ 页脚
+
+  几个到处出现的属性，都是给 main.js 读的：
+    data-m="文字"     鼠标移上去时，黄色测量框下面的标签写这句话
+    data-alt="文字"   The object 里的数值，鼠标移上去换成这个（换单位）
+    data-id="C"       把图上的孔和表格里的行配成一对，互相点亮
+    data-a / data-b   时间条的一格或一段文字对应的起止（Loop 里是秒，Assembly 里是步）
+    data-size         封面标题：测量框标签后面加上这一行的像素宽高
+-->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Untitled (7 Apertures) Documentation Draft Web</title>
+<!-- 字体 Geist（正文）和 Geist Mono（等宽）从 Google Fonts 读；读不到时退回系统字体（style.css 的 --sans / --mono 里写了后备） -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -11,6 +28,7 @@
 </head>
 <body>
 
+<!-- 封面：四行标题逐行右移（style="--i:数字" 是缩进的级数，3 最靠右）；每行的 data-m 是悬停时测量框的标签 -->
 <section class="cover" data-tone="ink">
   <div class="meta"><span>Process documentation</span></div>
   <h1 class="stair">
@@ -22,6 +40,46 @@
   <p class="lede">A copper panel with seven apertures sits over a round display in a walnut frame. Behind the apertures run the sunspot plates that Christoph Scheiner and Galileo Galilei printed in 1612 and 1613. The two sets of drawings agree. The two men read them in opposite ways.</p>
 </section>
 
+<!-- 组装：3D 模型（three.js，数据在 models.js），按下单说明里的顺序一步一步装起来。
+     时间条五格＝五步，data-a / data-b 是这一步在动画里的起止（单位：步）。改步骤时，这里的五格、刻度和五段文字一起改，main.js 里的 N 和 NAMES 也要改。 -->
+<section class="asm" data-tone="ink">
+  <h2>Assembly</h2>
+  <div class="stage" id="stage">
+    <canvas id="gl" aria-label="3D model of the work, put together step by step"></canvas>
+    <p class="fallback" id="fallback" hidden>The 3D view needs WebGL, which this browser has turned off.</p>
+    <div class="stage-ro" id="stagero" aria-hidden="true"></div>
+  </div>
+  <div class="bar" id="abar" role="slider" tabindex="0" aria-label="Assembly step" aria-valuemin="0" aria-valuemax="5" aria-valuenow="5">
+    <div data-a="0" data-b="1" style="flex:1 0 0" title="Panel"></div>
+    <div data-a="1" data-b="2" style="flex:1 0 0" title="Into the frame"></div>
+    <div data-a="2" data-b="3" style="flex:1 0 0" title="Display"></div>
+    <div data-a="3" data-b="4" style="flex:1 0 0" title="Pins"></div>
+    <div data-a="4" data-b="5" style="flex:1 0 0" title="Front"></div>
+    <div class="head" id="ahead"><b id="aheadt">5 / 5</b></div>
+  </div>
+  <div class="ticks"><span style="left:0%">0</span><span style="left:20%">1</span><span style="left:40%">2</span><span style="left:60%">3</span><span style="left:80%">4</span><span style="left:100%">5</span></div>
+  <div class="steps" id="asteps">
+    <div class="st" data-a="0" data-b="1"><b>1 Panel</b><p>The copper panel slides into the groove of the inner structure from its open side.</p></div>
+    <div class="st" data-a="1" data-b="2"><b>2 Into the frame</b><p>Inner structure and panel go into the walnut frame from the back.</p></div>
+    <div class="st" data-a="2" data-b="3"><b>3 Display</b><p>The round display follows from the back. Its glass meets the back of the panel.</p></div>
+    <div class="st" data-a="3" data-b="4"><b>4 Pins</b><p>Two ⌀4 × 40 pins go through the front pair of holes in the side walls of the frame. That this pair is free is still to be checked.</p></div>
+    <div class="st on" data-a="4" data-b="5"><b>5 Front</b><p>Seen from the front with the display on, at 43.5 s of the loop, when all seven windows are lit.</p></div>
+  </div>
+  <p class="note cap">Drawn from the CAD files of 27 Nov. The inner structure is not printed yet, so how it fits is still to be tried. Drag to turn the model; drag the bar to step through.</p>
+</section>
+
+<!-- 实时预览：装好的作品，拖动可以转；屏幕贴图是 assets/screen-loop.mp4（TD 渲出的 50 秒循环），按真实时间播放。代码在 main.js 的"实时预览"一段。 -->
+<section class="pv" data-tone="ink">
+  <h2>Preview</h2>
+  <div class="stage dark" id="pvstage">
+    <canvas id="pvgl" aria-label="3D model of the finished work, its display playing the 50 second loop"></canvas>
+    <p class="fallback" id="pvfallback" hidden>The 3D view needs WebGL, which this browser has turned off.</p>
+    <div class="stage-ro" id="pvro" aria-hidden="true"></div>
+  </div>
+  <p class="note cap">The finished work with the display playing the 50 s loop as TouchDesigner renders it, in real time. Drag to turn the model; double-click to go back to the front.</p>
+</section>
+
+<!-- The object：作品的基本参数，一行一项。带 data-alt 的数值悬停时换成另一个单位（英寸、磅等），data-m 说明换成了什么 -->
 <section data-tone="putty">
   <h2>The object</h2>
   <div class="rows">
@@ -39,6 +97,8 @@
   </div>
 </section>
 
+<!-- Panel：左边面板正面线图，右边孔位表。图上每个孔（<g class="hole">）和表里每一行用相同的 data-id 配对，指到一个另一个也亮。
+     改孔位要改三处：这张图、右边的表、Loop 一节的循环图。 -->
 <section data-tone="paper">
   <h2>Panel</h2>
   <div class="two">
@@ -87,6 +147,7 @@
   </div>
 </section>
 
+<!-- Loop：左边循环图（七个窗按当前时间的亮度显示），右边时间条和五个阶段的说明。亮度曲线的数字在 main.js 开头的 DATA 里。 -->
 <section data-tone="putty">
   <h2>Loop</h2>
   <div class="two">
@@ -127,6 +188,36 @@
   </div>
 </section>
 
+<!-- 节点网络：照 TouchDesigner 网络编辑器的样子画 SS_sunspots.tox。节点图片是 td/node/<名字>.png，位置、连线、参数在 td/network.js，
+     都由作品文件夹里的 documentation/scripts/draft_td_network.py 生成；画网络、拖动、缩放的代码在 main.js 最后一段。 -->
+<section class="net" data-tone="ink">
+  <h2>Network</h2>
+  <p class="note">The TouchDesigner component that plays the work, <span class="mono">SS_sunspots.tox</span>, drawn the way the network editor draws it, each operator where the file puts it. The pictures are what each operator puts out at 43.5 s of the loop. They come from running the component’s own engine and the network outside TouchDesigner; the last one matches the frame TouchDesigner rendered to within 0.4/255 on average.</p>
+  <div class="ned" id="ned">
+    <svg id="nedsvg" role="img" aria-label="TouchDesigner network of 90 operators with their wires"><g id="cam"><g id="links"></g><g id="wires"></g><g id="tiles"></g><g id="sel"></g></g></svg>
+    <div class="nedbar">
+      <button id="nhome" title="Home (H)">Home</button><button id="nout" title="Zoom out (−)">−</button><button id="nin" title="Zoom in (+)">+</button>
+      <button id="nlinks" aria-pressed="true" title="Grey dashed lines: parameters that follow another operator">Links</button>
+      <button id="ndock" aria-pressed="false" title="The 27 DATs docked on the nine GLSL TOPs">Docked</button>
+      <button id="nflow" aria-pressed="true" title="Moving dashes on the wires, as in TouchDesigner">Flow</button>
+    </div>
+    <div class="nedtip" id="nedtip" hidden></div>
+    <aside class="par" id="par" hidden aria-live="polite">
+      <div class="parh"><b id="parfam"></b><span id="partype"></span><button id="parx" aria-label="Close parameters">×</button></div>
+      <div class="parname" id="parname"></div>
+      <div class="parrows" id="parrows"></div>
+      <div class="parf"><button id="parview">View</button><button id="parcard">Card</button></div>
+    </aside>
+    <div class="fv" id="fv" hidden><div class="fvh"><span id="fvname"></span><button id="fvx" aria-label="Close viewer">×</button></div><img id="fvimg" alt=""></div>
+  </div>
+  <p class="note mono hint">Drag to pan. Ctrl or ⌘ with the scroll wheel, or pinch, to zoom. Drag an operator to move it. Click one for its parameters; double-click a TOP to see its picture.</p>
+  <dialog id="lb" aria-label="Operator card">
+    <img id="lbimg" alt="">
+    <div class="lbbar"><button id="lbprev" aria-label="Previous card">←</button><span id="lbcap"></span><button id="lbnext" aria-label="Next card">→</button><button id="lbclose" aria-label="Close">Close</button></div>
+  </dialog>
+</section>
+
+<!-- Log：过程记录，一行一条：<span class="d"> 是日期，后面一句话。新的进展加在第一个列表的末尾；Open 列表是还没做的事。 -->
 <section data-tone="paper">
   <h2>Log</h2>
   <div class="log">
@@ -150,13 +241,27 @@
   </div>
 </section>
 
+<!-- 页脚 -->
 <footer data-tone="ink">
   <div class="meta"><span>Untitled (7 Apertures)</span></div>
 </footer>
 
+<!-- 鼠标仪器，平时隐藏，由 main.js 移动：#hx 横线、#vx 竖线、#ro 坐标读数；#meas 黄色测量框（四个 <i> 是四角小方块，<b> 是标签） -->
 <div id="hx"></div><div id="vx"></div><div id="ro"></div>
 <div id="meas"><i></i><i></i><i></i><i></i><b></b></div>
 
+<!-- 脚本，按这个顺序读（main.js 要用到前面几个，所以放最后）：
+     three.min.js       three.js r128，画 3D 的库（从公共 CDN 读）
+     OrbitControls.js   three.js 的附加件：鼠标拖动转模型
+     models.js          3D 零件的网格数据（window.MODELS）
+     td/nodes.js        90 张瑞士风格节点卡片的清单（window.TD_NODES）
+     td/network.js      TouchDesigner 网络：117 个节点的位置、连线、参数（window.TD_NET）
+     main.js            本页所有动画和交互 -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="models.js"></script>
+<script src="td/nodes.js"></script>
+<script src="td/network.js"></script>
 <script src="main.js"></script>
 </body>
 </html>
